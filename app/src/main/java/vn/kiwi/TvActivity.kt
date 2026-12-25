@@ -146,7 +146,7 @@ class ReminderActivity : Activity() {
         val st = TvStore(this)
         val root = FrameLayout(this).apply { setBackgroundColor(DARK) }
         val pic = BitmapFactory.decodeFile(st.photo.path)
-        root.addView(ImageView(this).apply { scaleType = if (pic != null) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.CENTER; if (pic != null) setImageBitmap(pic) else setImageResource(R.drawable.kiwi) }, MATCH_PARENT, MATCH_PARENT)
+        root.addView(ImageView(this).apply { scaleType = when { pic == null -> ImageView.ScaleType.CENTER; pic.height > pic.width -> ImageView.ScaleType.FIT_CENTER /* hình dọc mà cắt thì mất mặt */; else -> ImageView.ScaleType.CENTER_CROP }; if (pic != null) setImageBitmap(pic) else setImageResource(R.drawable.kiwi) }, MATCH_PARENT, MATCH_PARENT)
         root.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.TRANSPARENT, 0xE00A0907.toInt(), DARK)) }, FrameLayout.LayoutParams(MATCH_PARENT, dp(260), Gravity.BOTTOM))
         val row = LinearLayout(this).apply { gravity = Gravity.BOTTOM; setPadding(dp(40), 0, dp(40), dp(32)) }
         val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

@@ -140,7 +140,7 @@ ${btn('go huongdan', 'Hướng dẫn cài điện thoại và TV', 'big')}
     return `<div class="pad" style="gap:22px">${head('Hướng dẫn cài', 'Làm lần lượt, bước xong sẽ có dấu tích vàng')}
 ${seg('guide', [['phone', 'Điện thoại'], ['tv', 'TV']], 'Chọn máy')}
 <ol>${V.guide === 'phone' ? [
-      li(S.assistant, 'Gọi Kiwi bằng nút bên hông', 'Bấm nút dưới, chọn Ứng dụng trợ lý thiết bị rồi chọn Kiwi. Nếu giữ nút bên hông vẫn ra Bixby hay menu tắt máy: vào Cài đặt, Tính năng nâng cao, Nút sườn, phần Nhấn và giữ chọn Trợ lý kỹ thuật số.', btn('assistant', 'Mở cài đặt trợ lý', 'gold')),
+      li(S.assistant, 'Gọi Kiwi bằng nút bên hông', 'Bấm nút dưới, chọn Ứng dụng trợ lý thiết bị rồi chọn Kiwi. Nếu giữ nút bên hông vẫn ra Bixby hay menu tắt máy: vào Cài đặt, Tính năng nâng cao, Phím Cạnh, phần Nhấn giữ chọn Trợ lý kỹ thuật số. Từ đó muốn tắt điện thoại thì giữ Phím Cạnh cùng phím Giảm âm lượng.', btn('assistant', 'Mở cài đặt trợ lý', 'gold')),
       li(S.perms.mic, 'Micro', 'Để Kiwi nghe được giọng nói.', btn('perm mic', 'Cho phép', 'gold')),
       li(S.mouth, 'Giọng đọc tiếng Việt', 'Trong trang mở ra, chọn công cụ của Google rồi tải giọng Tiếng Việt. Xong thì tắt Kiwi mở lại.', btn('voices', 'Mở cài đặt giọng đọc', 'gold')),
       li(S.has_gemini, 'Mã Gemini miễn phí', 'Bấm Lấy mã, đăng nhập Google, tạo mã rồi chép và dán vào đây. Gói miễn phí của Google có thể dùng câu hỏi để cải thiện sản phẩm, nên đừng nói chuyện riêng tư quá.', key('gemini')),
@@ -228,6 +228,8 @@ const FORM = {
 };
 
 const fail = (e) => toast(e.message);
+// Hình dọc thì hiện trọn, giống trên TV.
+document.addEventListener('load', (e) => { if (e.target.matches?.('.screen img') && e.target.naturalHeight > e.target.naturalWidth) e.target.style.objectFit = 'contain'; }, true);
 document.addEventListener('click', (e) => {
   const p = e.target.closest('[data-pick]');
   if (p) { V[p.dataset.pick] = p.dataset.v; draw(); if (p.dataset.pick === 'where' && V.files && V.where !== 'drive') busy('Đang tìm…', findFiles); return; }

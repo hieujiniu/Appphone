@@ -100,8 +100,8 @@ class Tv(private val ctx: Context, private val prefs: Prefs) {
     fun linkKiwi(): Boolean {
         if (!hasKiwi()) throw Off("Kiwi chưa mở trên TV")
         val secret = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
-        link("kiwi://noi?s=$secret")
-        for (n in 1..16) {
+        for (n in 0..15) {
+            if (n % 5 == 0) link("kiwi://noi?s=$secret") // hộp mã vừa đóng thì Kiwi TV có thể chưa kịp hiện lại, nên gửi lặp
             Thread.sleep(500)
             val r = runCatching { http("PUT", "/id", Box.seal(secret, TvStore.idJson(prefs.tvId!!).toString().toByteArray()), secret) }.getOrNull() ?: continue
             prefs.tvSecret = secret
