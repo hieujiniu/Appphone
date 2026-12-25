@@ -5,8 +5,8 @@ Một file cài `cai-dat/Kiwi.apk` dùng chung cho cả điện thoại và TV: 
 
 ## Cài trên điện thoại
 
-1. Tải `cai-dat/Kiwi.apk` về máy rồi bấm vào file.
-2. Máy hỏi thì bật **Cho phép từ nguồn này**. Samsung báo bị chặn: vào **Cài đặt > Bảo mật và quyền riêng tư**, tắt mục chặn tự động (Auto Blocker), cài xong bật lại.
+1. Tải `cai-dat/Kiwi.apk` về máy, mở app **File của bạn** của Samsung, tìm chữ `Kiwi` rồi bấm vào file. Nút **Mở** trong một số app chat có thể không chạy.
+2. Máy hỏi thì bật **Cho phép từ nguồn này**. Samsung báo bị chặn: vào **Cài đặt > Bảo mật và quyền riêng tư**, tắt **Tự động chặn** (Auto Blocker), cài xong bật lại.
 3. Play Protect hỏi thì chọn **Chi tiết khác > Vẫn cài đặt**.
 4. Mở Kiwi, bấm **Còn … bước cài đặt**. Trang hướng dẫn trong app dẫn từng bước, xong bước nào có dấu tích vàng:
    - **Nút bên hông**: chọn Kiwi làm ứng dụng trợ lý. Sau đó vào **Cài đặt > Tính năng nâng cao > Phím Cạnh**, mục **Nhấn giữ** chọn **Trợ lý kỹ thuật số**. Từ đó muốn tắt điện thoại thì giữ Phím Cạnh cùng phím Giảm âm lượng.
