@@ -1,0 +1,214 @@
+package vn.kiwi
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.Normalizer
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Việc cần làm. [kind] là tên lệnh, "none" nghĩa là chỉ nói. */
+data class Act(val kind: String, val args: Map<String, String> = emptyMap(), val say: String = "")
+
+/** Cách xưng hô và khoá AI, lấy từ Cài đặt. */
+data class Persona(val you: String, val me: String, val open: String, val who: String)
+data class Keys(val gemini: String, val groq: String, val geminiModel: String, val groqModel: String, val order: List<String>)
+
+fun plain(s: String): String = Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace('đ', 'd')
+
+/** Hiểu câu nói: lệnh quen thuộc xử lý ngay trên máy, còn lại hỏi AI. */
+object Brain {
+    private val NUM = mapOf("mot" to 1, "hai" to 2, "ba" to 3, "bon" to 4, "nam" to 5, "sau" to 6, "bay" to 7, "tam" to 8, "chin" to 9, "muoi" to 10)
+    private val HEAD = setOf("kiwi", "ki", "wi", "oi", "a", "con", "giup", "gium", "dum", "lam", "on", "hay", "ba", "ti", "toi", "minh", "tui", "")
+    private val TAIL = setOf("di", "nha", "nhe", "gium", "giup", "dum", "a", "voi", "nao", "luon", "ngay", "lien", "")
+    private val FOR_ME = Regex(" cho (ba ti|ba|toi|minh|tui|con)$")
+
+    /** Câu đã tách từ; [p] là bản không dấu, cùng số từ với [w]. */
+    private class Words(val w: List<String>, val p: List<String>) {
+        val s = p.joinToString(" ")
+        fun from(i: Int, to: Int = w.size) = if (i >= to) "" else w.subList(i, to).joinToString(" ").trim { !it.isLetterOrDigit() && it != '+' }
+        fun drop(bad: Set<String>) = w.indices.filter { p[it] !in bad }.joinToString(" ") { w[it] }
+    }
+
+    private fun words(t: String): Words {
+        var w = t.trim().split(Regex("\\s+"))
+        fun p(x: String) = plain(x).trim { !it.isLetterOrDigit() }
+        w = w.dropWhile { p(it) in HEAD }.dropLastWhile { p(it) in TAIL }
+        return Words(w, w.map { p(it) })
+    }
+
+    /** "30 phút", "1 tiếng rưỡi", "nửa tiếng" -> số phút (làm tròn lên). */
+    fun minutes(s: String): Int? {
+        val m = Regex("\\b(\\d+|nua|${NUM.keys.joinToString("|")}) (phut|tieng|gio|giay)\\b( ruoi)?").find(s) ?: return null
+        val (n, unit, half) = m.destructured
+        val v = if (n == "nua") 0.5 else (n.toIntOrNull() ?: NUM.getValue(n)) + if (half.isEmpty()) 0.0 else 0.5
+        return Math.ceil(when (unit) { "phut" -> v; "giay" -> v / 60; else -> v * 60 }).toInt().coerceIn(1, 24 * 60)
+    }
+
+    /** "lúc 9 giờ rưỡi tối" -> "21:30". */
+    fun clock(s: String): String? {
+        val m = Regex("\\bluc (\\d{1,2}) ?(?:gio|h|:|g) ?(\\d{1,2}|ruoi)?(?: phut)?(?: (sang|trua|chieu|toi|dem))?").find(s) ?: return null
+        val (hh, mm, part) = m.destructured
+        var h = hh.toInt()
+        val min = if (mm == "ruoi") 30 else mm.toIntOrNull() ?: 0
+        if (part in listOf("chieu", "toi", "dem") && h < 12) h += 12
+        if (part == "dem" && h == 24 || h == 24) h = 0
+        return if (h > 23 || min > 59) null else "%02d:%02d".format(Locale.ROOT, h, min)
+    }
+
+    /** Trả về null khi câu này nên để AI hiểu. */
+    fun parse(text: String, who: String): Act? {
+        val q = words(text)
+        val s = q.s
+        if (s.isEmpty()) return null
+        fun has(r: String) = Regex("\\b($r)\\b").containsMatchIn(s)
+        val tv = has("tv|tivi|ti vi")
+        val time = clock(s)?.let { mapOf("time" to it, "daily" to if (has("hang ngay|moi ngay|moi toi")) "1" else "") } ?: minutes(s)?.let { mapOf("min" to "$it") }
+        val asks = has("sao|tai sao|the nao|la gi|bao nhieu|khi nao|o dau|co nen")
+
+        if (asks && !has("may gio|ngay may|thu may")) return null
+        if (has("may gio( roi)?$|bay gio la may gio") && !has("mo|dong cua")) return Act("time")
+        if (Regex("^(hom nay|nay) (la )?(ngay may|thu may|ngay bao nhieu).*").matches(s)) return Act("date")
+
+        val reminder = who.isNotBlank() && has(Regex.escape(plain(who)))
+        if (tv && has("tat") && !has("tat tieng")) return if (time != null) Act("tv_remind", time) else Act("tv_off")
+        if (reminder && has("hien|chieu|nhac") && !has("noi|rang|la|nhan|goi")) return if (time != null) Act("tv_remind", time) else Act("tv_show")
+        if (Regex("^(tat tieng|im lang)\\b.*").matches(s)) return Act("tv_key", mapOf("key" to "mute"))
+        Regex("^(tang|giam|van|mo|cho)( .*)?\\b(am luong|tieng|volume)\\b( (to|nho|lon|be))?.*").matchEntire(s)?.let {
+            if (!has("anh|viet|trung|han|nhat")) return Act("tv_key", mapOf("key" to if (has("giam|nho|be")) "down" else "up", "n" to (Regex("\\d+").find(s)?.value ?: "3")))
+        }
+
+        val call = Regex("^goi( dien)?( thoai)?( cho)? ").find(s)
+        if (call != null && !tv) return Act("call", mapOf("name" to q.from(call.value.trim().split(" ").size)))
+
+        val sms = Regex("^(nhan|gui|soan)( tin)?( nhan)?( (zalo|sms))?( cho)? (.+?) (la|rang|noi|noi rang|noi dung|voi noi dung) (.+)$").find(s)
+        if (sms != null && has("nhan|tin")) {
+            val before = s.substring(0, sms.groups[7]!!.range.first).trim().split(" ").size
+            val name = sms.groupValues[7].split(" ").size
+            val mid = sms.groupValues[8].split(" ").size
+            return Act(if (has("zalo")) "zalo" else "sms", mapOf("name" to q.from(before, before + name).replace(Regex("(?i)\\s*(qua|trên|bằng)?\\s*zalo$"), ""), "text" to q.from(before + name + mid)))
+        }
+
+        if (has("file|tai lieu|pdf|word|excel") && Regex("^(tim|kiem|mo|doc|xem|lay|cho)\\b.*").matches(s)) {
+            val where = if (has("drive")) "drive" else if (has("zalo")) "zalo" else ""
+            val name = Words(q.w, q.p).drop(setOf("tim", "kiem", "mo", "doc", "xem", "lay", "file", "tai", "lieu", "trong", "tren", "o", "cua", "ve", "zalo", "drive", "google", "cho", "ba", "ti", "tui", "toi", "minh"))
+            return Act("files", mapOf("q" to name, "where" to where))
+        }
+
+        val yt = has("youtube|yt|du tup|diu tup")
+        if (yt || tv && Regex("^(mo|phat|bat|xem|tim|chieu)\\b.*").matches(s)) {
+            val phone = has("dien thoai|may nay")
+            val bare = FOR_ME.replace(s, "").split(" ").size
+            val query = Words(q.w.take(bare), q.p.take(bare)).let { b ->
+                val first = b.p.indexOfFirst { it !in setOf("mo", "phat", "bat", "xem", "tim", "kiem", "chieu", "cho", "len", "vao", "tren", "trong", "youtube", "yt", "tv", "tivi", "ti", "vi", "bai", "video") }
+                if (first < 0) "" else {
+                    val rest = Words(b.w.drop(first), b.p.drop(first))
+                    val cut = Regex(" ?\\b(tren|trong|o|qua|bang|len)? ?(youtube|yt|tv|tivi|ti vi|dien thoai|may nay)\\b.*$").find(rest.s)?.range?.first ?: rest.s.length
+                    rest.from(0, rest.s.substring(0, cut).trim().split(" ").filter { it.isNotEmpty() }.size)
+                }
+            }
+            return Act("youtube", mapOf("q" to query, "where" to if (phone) "phone" else if (tv) "tv" else ""))
+        }
+
+        val open = Regex("^(mo|vao|bat)( ung dung| app)? ").find(s)
+        if (open != null) return Act("open", mapOf("name" to FOR_ME.replace(s, "").split(" ").size.let { q.from(open.value.trim().split(" ").size, it) }))
+        return null
+    }
+
+    private const val ACTIONS = """none {} chỉ trả lời
+web {"q"} khi cần tin mới, thời tiết, giá cả, lịch thi đấu, thông tin có thể đã đổi
+call {"name"} gọi điện
+sms {"name","text"} nhắn tin SMS
+zalo {"name","text"} nhắn Zalo
+open {"name"} mở ứng dụng trên điện thoại
+youtube {"q","where"} tìm YouTube, where là "tv" hoặc "phone"
+files {"q","where"} tìm file, where là "zalo" hoặc "drive" hoặc ""
+tv_off {} tắt TV ngay
+tv_show {"text"} hiện hình người nhắc lên TV ngay rồi tắt TV
+tv_remind {"min" hoặc "time":"HH:MM","daily":"1" hoặc "","text"} hẹn giờ hiện hình người nhắc rồi tắt TV
+tv_key {"key":"up|down|mute|home|back","n"} chỉnh âm lượng hoặc bấm phím TV"""
+
+    fun prompt(who: Persona, now: Date = Date()) = """Con là Kiwi, trợ lý giọng nói tiếng Việt trên điện thoại. Xưng "${who.me}", gọi người dùng là "${who.you}", mở đầu câu trả lời bằng "${who.open}".
+Bây giờ là ${SimpleDateFormat("EEEE dd/MM/yyyy HH:mm", Locale("vi", "VN")).format(now)}, ở Việt Nam. Người nhắc trên TV tên là "${who.who}".
+Chỉ trả về một JSON: {"say":"...","action":"...","args":{...}}. "say" sẽ được đọc thành tiếng: ngắn gọn, tối đa 4 câu, không dùng ký hiệu, không gạch đầu dòng. Không biết chắc thì nói là không chắc.
+action là một trong:
+$ACTIONS"""
+
+    class NoKey : Exception()
+
+    /** Hỏi lần lượt từng AI theo thứ tự; cái nào lỗi hay hết lượt thì sang cái kế. */
+    fun ask(text: String, history: List<Pair<String, String>>, who: Persona, keys: Keys): Act {
+        var last: Exception = NoKey()
+        for (ai in keys.order) try {
+            val raw = when (ai) {
+                "gemini" -> if (keys.gemini.isEmpty()) continue else gemini(prompt(who), history, text, keys, false)
+                "groq" -> if (keys.groq.isEmpty()) continue else groq(prompt(who), history, text, keys, false)
+                else -> continue
+            }
+            val a = readAct(raw)
+            return if (a.kind == "web") Act("none", say = search(a.args["q"]?.ifBlank { null } ?: text, who, keys) ?: a.say) else a
+        } catch (e: Exception) { last = e }
+        throw last
+    }
+
+    fun readAct(raw: String): Act {
+        val j = JSONObject(raw.substring(raw.indexOf('{').coerceAtLeast(0), raw.lastIndexOf('}') + 1))
+        val a = j.optJSONObject("args") ?: JSONObject()
+        return Act(j.optString("action", "none").ifEmpty { "none" }, a.keys().asSequence().associateWith { a.optString(it) }, tidy(j.optString("say")))
+    }
+
+    /** Bỏ ký hiệu định dạng để giọng đọc không đọc "sao sao". */
+    fun tidy(s: String) = s.replace(Regex("\\[([^\\]]+)\\]\\([^)]*\\)"), "$1").replace(Regex("[*_#`>|]+"), "").replace(Regex("【[^】]*】"), "").replace(Regex("\\s+"), " ").trim()
+
+    private fun search(q: String, who: Persona, keys: Keys): String? {
+        val sys = "Tìm trên mạng rồi trả lời bằng tiếng Việt để đọc thành tiếng: mở đầu bằng \"${who.open}\", xưng \"${who.me}\", gọi người dùng là \"${who.you}\", tối đa 4 câu, không ký hiệu, không liên kết. Hôm nay là ${SimpleDateFormat("dd/MM/yyyy", Locale.ROOT).format(Date())}."
+        for (ai in keys.order) try {
+            val r = when (ai) {
+                "gemini" -> if (keys.gemini.isEmpty()) continue else gemini(sys, emptyList(), q, keys, true)
+                "groq" -> if (keys.groq.isEmpty()) continue else groq(sys, emptyList(), q, keys, true)
+                else -> continue
+            }
+            if (r.isNotBlank()) return tidy(r)
+        } catch (_: Exception) {}
+        return null
+    }
+
+    private fun gemini(sys: String, hist: List<Pair<String, String>>, text: String, k: Keys, web: Boolean): String {
+        fun part(t: String) = JSONArray().put(JSONObject().put("text", t))
+        val contents = JSONArray()
+        hist.forEach { (u, a) -> contents.put(JSONObject().put("role", "user").put("parts", part(u))).put(JSONObject().put("role", "model").put("parts", part(a))) }
+        contents.put(JSONObject().put("role", "user").put("parts", part(text)))
+        val body = JSONObject().put("systemInstruction", JSONObject().put("parts", part(sys))).put("contents", contents)
+        if (web) body.put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
+        else body.put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
+        val r = post("https://generativelanguage.googleapis.com/v1beta/models/${k.geminiModel}:generateContent", mapOf("x-goog-api-key" to k.gemini), body)
+        val parts = r.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts")
+        return (0 until parts.length()).map { parts.getJSONObject(it) }.filter { !it.optBoolean("thought") }.joinToString("") { it.optString("text") }
+    }
+
+    private fun groq(sys: String, hist: List<Pair<String, String>>, text: String, k: Keys, web: Boolean): String {
+        fun msg(role: String, t: String) = JSONObject().put("role", role).put("content", t)
+        val m = JSONArray().put(msg("system", sys))
+        hist.forEach { (u, a) -> m.put(msg("user", u)).put(msg("assistant", a)) }
+        val body = JSONObject().put("model", k.groqModel).put("messages", m.put(msg("user", text)))
+        if (web) body.put("tools", JSONArray().put(JSONObject().put("type", "browser_search")))
+        else body.put("response_format", JSONObject().put("type", "json_object"))
+        val r = post("https://api.groq.com/openai/v1/chat/completions", mapOf("Authorization" to "Bearer ${k.groq}"), body)
+        return r.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+    }
+
+    class Http(val code: Int, msg: String) : Exception(msg)
+
+    fun post(url: String, headers: Map<String, String>, body: JSONObject?): JSONObject {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 8000; c.readTimeout = 25000
+            headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+            if (body != null) { c.doOutput = true; c.setRequestProperty("Content-Type", "application/json"); c.outputStream.use { it.write(body.toString().toByteArray()) } }
+            if (c.responseCode !in 200..299) throw Http(c.responseCode, c.errorStream?.use { String(it.readBytes()).take(300) } ?: "")
+            return JSONObject(c.inputStream.use { String(it.readBytes()) })
+        } finally { c.disconnect() }
+    }
+}

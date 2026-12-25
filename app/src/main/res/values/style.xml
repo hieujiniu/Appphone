@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="den">#0A0907</color>
+    <style name="Kiwi" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/den</item>
+        <item name="android:statusBarColor">@color/den</item>
+        <item name="android:navigationBarColor">#0E0C08</item>
+        <item name="android:colorAccent">#DDB650</item>
+    </style>
+</resources>

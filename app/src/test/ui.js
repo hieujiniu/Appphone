@@ -1,0 +1,50 @@
+// Kiểm tra giao diện bằng Chromium với phần Android giả lập. Chạy: node app/src/test/ui.js [thư mục lưu ảnh]
+const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
+const root = path.join(__dirname, '../main/assets/ui'), out = process.argv[2];
+const mock = () => {
+  const S = window.MOCK = { you: 'ba tí', me: 'con', open: 'Dạ', who: 'Mẹ Diễm', remind: 'Tới giờ ngủ rồi con ơi', order: 'gemini,groq', geminiModel: 'gemini-flash-lite-latest', groqModel: 'openai/gpt-oss-120b', confirm: '1', lock: '1', rate: '1.0', has_gemini: false, has_groq: false, has_youtube: false, perms: { mic: true, contacts: false, call: false, sms: false, files: true }, assistant: false, mouth: true, ear: true, tvName: '', tvLinked: false, items: [], photo: 0, face: 0, record: false, locked: false, version: '1.0' };
+  window.CALLS = [];
+  const files = [['Báo giá tủ bếp.pdf', 'PDF', 'Zalo'], ['Báo giá <b>sơn</b>.docx', 'DOCX', 'Zalo'], ['Bảng báo giá.xlsx', 'XLSX', 'Tải về']].map(([name, ext, from]) => ({ name, ext, from, path: '/x/' + name, day: '22/12/2026', read: ext === 'DOCX' }));
+  const api = {
+    state: () => S, set: ({ k, v }) => { if (k in S) S[k] = v; if ('has_' + k in S) S['has_' + k] = true; return S; },
+    start: () => { setTimeout(() => kiwiEvent('talk', { phase: 'listen', heard: '', ask: false }), 30); }, stop: () => kiwiEvent('talk', { phase: 'idle' }),
+    ask: ({ text }) => { kiwiEvent('talk', { phase: 'think', heard: text }); setTimeout(() => kiwiEvent('talk', { phase: 'listen', say: 'Dạ, con gọi cho Lan, đúng không ba tí?', ask: true }), 60); },
+    tvFind: () => [{ name: 'Xiaomi TV', host: '192.168.1.20' }], tvPair: () => true, tvCode: ({ code }) => { if (code !== 'A1B2C3') throw new Error('Mã chưa đúng'); S.tvName = 'Xiaomi TV'; return S; }, tvKiwi: () => { S.tvLinked = true; return { ...S, power: true }; },
+    share: ({ on }) => on ? 'http://192.168.1.23:8080' : null, files: () => files, items: () => S.items,
+    itemAdd: (x) => { S.items = [...S.items, { id: 'a' + S.items.length, text: x.text || S.remind, daily: !!x.daily, time: x.time || '22:15', secs: x.secs, on: true }]; }, itemOn: ({ id, on }) => S.items = S.items.map((i) => i.id === id ? { ...i, on } : i), itemDel: ({ id }) => S.items = S.items.filter((i) => i.id !== id),
+  };
+  window.KiwiNative = { call(id, m, a) { const x = JSON.parse(a); CALLS.push([m, x]); setTimeout(() => { let r; try { r = { ok: (api[m] ? api[m](x) : true) ?? true }; } catch (e) { r = { err: e.message }; } kiwiReply(id, JSON.parse(JSON.stringify(r))); }, 5); } };
+};
+(async () => {
+  const srv = http.createServer((q, r) => { const f = path.join(root, decodeURI(q.url.split('?')[0])); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.ttf': 'font/ttf' }[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(r); }).listen(0);
+  const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 384, height: 780 } }), errors = [];
+  p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  await p.addInitScript(mock);
+  await p.goto(`http://localhost:${srv.address().port}/index.html`);
+  const shot = async (n) => { await p.waitForTimeout(80); const wide = await p.evaluate(() => { const m = document.querySelector('main'); return m.scrollWidth - m.clientWidth; }); assert(wide <= 0, n + ' tràn ngang ' + wide); if (!out) return; const h = await p.evaluate(() => document.querySelector('main').scrollHeight + document.querySelector('nav').offsetHeight); await p.setViewportSize({ width: 384, height: Math.max(780, h) }); await p.waitForTimeout(60); await p.screenshot({ path: path.join(out, n + '.png') }); await p.setViewportSize({ width: 384, height: 780 }); };
+  const tap = (d) => p.click(`[data-do="${d}"]`), text = () => p.innerText('main'), last = (m) => p.evaluate((m) => CALLS.filter((c) => c[0] === m).pop()?.[1], m);
+  await p.waitForSelector('.home'); await shot('1-home'); assert(/Còn 6 bước/.test(await text()), await text());
+
+  await p.click('.mic'); await p.waitForSelector('.nghe.listen'); await shot('2-nghe');
+  await tap('hush'); await p.fill('[name=t]', 'gọi cho Lan'); await p.keyboard.press('Enter'); await p.waitForSelector('[data-do=yes]'); await shot('3-hoi-lai'); await tap('yes'); assert.equal((await last('confirm')).yes, true);
+
+  await p.click('[data-do="go tv"]'); await tap('find'); await p.waitForSelector('[data-do="pair 0"]'); await tap('pair 0'); await p.waitForSelector('.code'); await shot('4-ma');
+  await p.fill('.code', 'xxxxxx'); await p.keyboard.press('Enter'); await p.waitForSelector('#toast.on'); assert.equal(await p.innerText('#toast'), 'Mã chưa đúng');
+  await p.click('[data-do=find]'); await p.click('[data-do="pair 0"]'); await p.fill('.code', 'A1B2C3'); await p.keyboard.press('Enter'); await p.waitForSelector('.dial'); await shot('5-tv');
+  await tap('key 24'); assert.equal((await last('tvKey')).code, 24);
+  await tap('go huongdan tv'); await tap('share 1'); await p.waitForSelector('.url'); await shot('6-huongdan-tv'); await tap('kiwi'); await p.waitForFunction(() => MOCK.tvLinked); await p.waitForTimeout(60);
+  await p.click('[data-v=phone]'); await shot('7-huongdan-dt');
+
+  await p.click('[data-do="go hengio"]'); await p.fill('[data-v=text]', 'Ngủ đi con'); assert.equal(await p.innerText('#line'), 'Ngủ đi con');
+  await tap('add'); await p.waitForSelector('.time'); let a = await last('itemAdd'); assert.deepEqual([a.text, a.time, a.daily, a.secs, a.rec], ['Ngủ đi con', '21:30', true, 10, false]);
+  await p.click('[data-v=wait]'); await tap('step min 5'); await tap('add'); await p.waitForFunction(() => document.querySelectorAll('.time').length === 2); a = await last('itemAdd'); assert.equal(a.min, 50); assert(!('time' in a));
+  await p.click('[data-v=rec]'); await shot('8-hengio'); await tap('on a0 0'); await p.waitForSelector('[data-do="on a0 1"]'); await tap('del a1'); await p.waitForFunction(() => document.querySelectorAll('.time').length === 1);
+
+  await p.click('[data-do="go caidat"]'); await p.fill('[data-k=gemini] [name=v]', 'khoa'); await p.click('[data-k=gemini] .btn'); await p.waitForFunction(() => MOCK.has_gemini); await p.waitForTimeout(40); await tap('flip confirm'); await p.waitForFunction(() => MOCK.confirm === '0'); await shot('9-caidat');
+  await p.evaluate(() => go('files')); await p.fill('[name=q]', 'báo giá'); await p.keyboard.press('Enter'); await p.waitForSelector('.ext'); assert((await text()).includes('<b>sơn</b>'), 'tên file phải hiện đúng chữ, không chạy thành HTML'); await shot('10-files');
+  await tap('open 0'); assert.equal((await last('fileOpen')).path, '/x/Báo giá tủ bếp.pdf');
+  await p.evaluate(() => go('youtube')); await p.fill('[name=q]', 'bolero'); await p.keyboard.press('Enter'); await p.waitForTimeout(40); assert.equal((await last('ytTv')).q, 'bolero'); await shot('11-youtube');
+  assert.equal(await p.evaluate(() => kiwiBack()), true); assert.equal(await p.evaluate(() => kiwiBack()), false);
+  assert.deepEqual(errors, []); console.log('giao diện: ok');
+  await b.close(); srv.close();
+})().catch((e) => { console.error(e); process.exit(1); });
