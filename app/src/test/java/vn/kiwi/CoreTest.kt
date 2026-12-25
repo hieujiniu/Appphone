@@ -49,6 +49,11 @@ class CoreTest {
             "tắt tivi sau nửa tiếng nha" to "tv_remind min=30",
             "1 tiếng rưỡi nữa tắt TV" to "tv_remind min=90",
             "tắt TV lúc 9 giờ rưỡi tối hằng ngày" to "tv_remind time=21:30 daily=1",
+            "9 giờ tối tắt tivi" to "tv_remind time=21:00",
+            "tắt tivi lúc 9 giờ tối" to "tv_remind time=21:00",
+            "2 giờ nữa tắt TV" to "tv_remind min=120",
+            "gọi cho dì Liên nhé" to "call name=dì Liên",
+            "gọi cho Nhã" to "call name=Nhã",
             "hiện Mẹ Diễm lên TV" to "tv_show",
             "20 phút nữa hiện hình Mẹ Diễm" to "tv_remind min=20",
             "tăng âm lượng" to "tv_key key=up n=3",
@@ -65,7 +70,7 @@ class CoreTest {
 
     @Test fun docGio() {
         assertEquals("21:00", Brain.clock("luc 9 gio toi")); assertEquals("06:15", Brain.clock("luc 6 gio 15 phut sang")); assertEquals("21:30", Brain.clock("luc 21h30"))
-        assertEquals("00:00", Brain.clock("luc 12 gio dem")); assertNull(Brain.clock("luc 30 gio")); assertNull(Brain.clock("may gio"))
+        assertEquals("00:00", Brain.clock("luc 12 gio dem")); assertEquals("02:00", Brain.clock("luc 2 gio dem")); assertEquals("13:00", Brain.clock("1 gio trua")); assertNull(Brain.clock("sau 2 gio")); assertNull(Brain.clock("luc 30 gio")); assertNull(Brain.clock("may gio"))
         assertEquals(1, Brain.minutes("sau 20 giay")); assertEquals(120, Brain.minutes("hai tieng nua")); assertNull(Brain.minutes("mot chut nua"))
     }
 
@@ -135,10 +140,10 @@ class CoreTest {
         val hash = MessageDigest.getInstance("SHA-256").run { for (k in listOf(me, tv).map { it.cert.publicKey as RSAPublicKey }) { update(raw(k.modulus)); update(raw(k.publicExponent)) }; update(byteArrayOf(0x1B, 0x2C)); digest() }
         val code = "%02X1B2C".format(hash[0])
         fun SSLSocket.send(m: Pb) { outputStream.write(m.frame()); outputStream.flush() }
-        thread(isDaemon = true) { while (true) (pair.accept() as SSLSocket).use { c -> runCatching {
+        thread(isDaemon = true) { while (true) (pair.accept() as SSLSocket).use { c -> runCatching { c.startHandshake()
             while (true) { val m = Pb.read(Pb.readFrame(c.inputStream)); val ok = Pb().int(1, 2).int(2, 200); val none = ByteArray(0)
                 c.send(when { 10 in m -> ok.bytes(11, none); 20 in m -> ok.bytes(20, none); 30 in m -> ok.bytes(31, none); 40 in m -> if ((Pb.read(m[40] as ByteArray)[1] as ByteArray).contentEquals(hash)) ok.bytes(41, none) else Pb().int(1, 2).int(2, 402); else -> error("lạ") }) }
-        } } }
+        }.onFailure { it.printStackTrace() } } }
         thread(isDaemon = true) { (remote.accept() as SSLSocket).use { c -> runCatching {
             c.send(Pb().msg(1, Pb().int(1, 639).msg(2, Pb().str(1, "TV"))))
             while (true) { val m = Pb.read(Pb.readFrame(c.inputStream)); fun sub(f: Int) = Pb.read(m[f] as ByteArray)

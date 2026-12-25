@@ -28,9 +28,14 @@ android {
     }
     buildTypes { release { signingConfig = signingConfigs.findByName("kiwi") } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    kotlinOptions { jvmTarget = "17" }
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions.unitTests {
+        isIncludeAndroidResources = true
+        // Tên file có dấu cần máy dựng ở chế độ UTF-8; Conscrypt cần đọc địa chỉ mạng khi thử TV giả.
+        all { it.environment("LC_ALL", "C.UTF-8"); it.jvmArgs("--add-opens=java.base/java.net=ALL-UNNAMED") }
+    }
 }
+
+kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
 
 dependencies {
     implementation("androidx.core:core:1.13.1")

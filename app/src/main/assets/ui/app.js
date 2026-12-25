@@ -223,7 +223,7 @@ const FORM = {
     if (!S.tvName) return go('tv');
     return busy('Đang mở…', async () => { await native('ytTv', { q: V.yq }); toast('Đang mở trên TV'); });
   },
-  code: (f) => { const code = f.c.value.trim(); return busy('Đang kết nối…', async () => { try { S = await native('tvCode', { code }); V.tvs = null; toast('Đã nối TV'); } finally { V.code = false; } }); },
+  code: (f) => { const code = f.c.value.trim(); return busy('Đang kết nối…', async () => { try { S = await native('tvCode', { code }); V.tvs = null; toast(S.tvLinked ? 'Đã nối TV và Kiwi TV' : 'Đã nối TV'); } finally { V.code = false; } }); },
   key: async (f) => { const v = f.v.value.trim(); if (!v) return; await set(f.dataset.k, v); toast('Đã lưu mã'); draw(); },
 };
 

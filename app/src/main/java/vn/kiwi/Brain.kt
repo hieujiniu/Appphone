@@ -22,7 +22,8 @@ fun plain(s: String): String = Normalizer.normalize(s.lowercase(Locale.ROOT), No
 object Brain {
     private val NUM = mapOf("mot" to 1, "hai" to 2, "ba" to 3, "bon" to 4, "nam" to 5, "sau" to 6, "bay" to 7, "tam" to 8, "chin" to 9, "muoi" to 10)
     private val HEAD = setOf("kiwi", "ki", "wi", "oi", "a", "con", "giup", "gium", "dum", "lam", "on", "hay", "ba", "ti", "toi", "minh", "tui", "")
-    private val TAIL = setOf("di", "nha", "nhe", "gium", "giup", "dum", "a", "voi", "nao", "luon", "ngay", "lien", "")
+    // So đúng cả dấu: "liền" là từ đệm, còn "Liên", "Nhã", "dì" là người, "ngày" là chữ có nghĩa.
+    private val TAIL = setOf("đi", "nha", "nhé", "nhe", "giùm", "giúp", "dùm", "ạ", "với", "nào", "luôn", "ngay", "liền", "")
     private val FOR_ME = Regex(" cho (ba ti|ba|toi|minh|tui|con)$")
 
     /** Câu đã tách từ; [p] là bản không dấu, cùng số từ với [w]. */
@@ -33,9 +34,9 @@ object Brain {
     }
 
     private fun words(t: String): Words {
-        var w = t.trim().split(Regex("\\s+"))
+        var w = Normalizer.normalize(t.trim(), Normalizer.Form.NFC).split(Regex("\\s+"))
         fun p(x: String) = plain(x).trim { !it.isLetterOrDigit() }
-        w = w.dropWhile { p(it) in HEAD }.dropLastWhile { p(it) in TAIL }
+        w = w.dropWhile { p(it) in HEAD }.dropLastWhile { x -> x.lowercase().trim { !it.isLetterOrDigit() } in TAIL }
         return Words(w, w.map { p(it) })
     }
 
@@ -47,14 +48,19 @@ object Brain {
         return Math.ceil(when (unit) { "phut" -> v; "giay" -> v / 60; else -> v * 60 }).toInt().coerceIn(1, 24 * 60)
     }
 
-    /** "lúc 9 giờ rưỡi tối" -> "21:30". */
+    /** "lúc 9 giờ rưỡi tối", "9 giờ tối" -> giờ đồng hồ; "2 giờ nữa", "sau 2 giờ" thì không phải. */
     fun clock(s: String): String? {
-        val m = Regex("\\bluc (\\d{1,2}) ?(?:gio|h|:|g) ?(\\d{1,2}|ruoi)?(?: phut)?(?: (sang|trua|chieu|toi|dem))?").find(s) ?: return null
-        val (hh, mm, part) = m.destructured
+        val m = Regex("\\b(luc )?(\\d{1,2}) ?(?:gio|h|:|g)(?![a-z])(?: ?(\\d{1,2}|ruoi)\\b)?(?: phut)?(?: (sang|trua|chieu|toi|dem))?").find(s) ?: return null
+        val (at, hh, mm, part) = m.destructured
+        if (at.isEmpty() && part.isEmpty() && Regex("\\b(sau|nua)\\b").containsMatchIn(s)) return null
         var h = hh.toInt()
         val min = if (mm == "ruoi") 30 else mm.toIntOrNull() ?: 0
-        if (part in listOf("chieu", "toi", "dem") && h < 12) h += 12
-        if (part == "dem" && h == 24 || h == 24) h = 0
+        when (part) {
+            "chieu", "toi" -> if (h < 12) h += 12
+            "trua" -> if (h < 4) h += 12
+            "dem" -> h = if (h == 12) 0 else if (h in 7..11) h + 12 else h // "2 giờ đêm" là 02:00
+        }
+        if (h == 24) h = 0
         return if (h > 23 || min > 59) null else "%02d:%02d".format(Locale.ROOT, h, min)
     }
 

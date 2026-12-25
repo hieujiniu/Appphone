@@ -115,7 +115,7 @@ open class KiwiActivity : Activity() {
 
             "tvFind" -> return JSONArray(tv.find().map { JSONObject().put("name", it.name).put("host", it.host) })
             "tvPair" -> tv.pairStart(Tv.Found(s("name"), s("host")))
-            "tvCode" -> { tv.pairFinish(s("code")); return state() }
+            "tvCode" -> { tv.pairFinish(s("code")); if (tv.hasKiwi()) runCatching { tv.linkKiwi() }; return state() }
             "tvKiwi" -> return state().put("power", tv.linkKiwi())
             "tvForget" -> { tv.forget(); return state() }
             "tvKey" -> tv.key(x.getInt("code"))
@@ -257,8 +257,10 @@ open class KiwiActivity : Activity() {
 class ListenActivity : KiwiActivity() {
     override val page = "nghe"
     override fun onCreate(b: Bundle?) {
-        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
+        val allowed = Prefs(this).on("lock")
+        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(allowed); setTurnScreenOn(allowed) }
         super.onCreate(b)
+        if (!allowed && locked()) finish()
     }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); emit("again", JSONObject()) }
 }
