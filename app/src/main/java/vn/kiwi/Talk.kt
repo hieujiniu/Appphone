@@ -76,7 +76,7 @@ class Talk(private val a: KiwiActivity) {
         }, { code -> emit("idle", say = "$open, " + when (code) {
             SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER -> "mạng đang yếu nên ${who.me} chưa nghe được ạ."
             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "ứng dụng Google cần quyền micro thì ${who.me} mới nghe được ạ."
-            else -> "máy nghe đang bận, ${who.you} bấm nói lại giúp ${who.me} ạ."
+            else -> if (recognizerOf(a) == null) "máy chưa có ứng dụng Google để nghe, ${who.you} cài hoặc bật lại giúp ${who.me} ạ." else "máy nghe đang bận, ${who.you} bấm nói lại giúp ${who.me} ạ."
         }) })
     }
 

@@ -12,6 +12,8 @@ import android.speech.SpeechRecognizer
 
 /** Nhờ dịch vụ này Kiwi chọn được làm "Trợ lý kỹ thuật số", và nút bên hông gọi được Kiwi. */
 class KiwiAssist : VoiceInteractionService() {
+    // Kiwi không cần biết màn hình đang hiện gì, nên bảo Android đừng chụp gửi sang.
+    override fun onReady() { super.onReady(); setDisabledShowContext(VoiceInteractionSession.SHOW_WITH_ASSIST or VoiceInteractionSession.SHOW_WITH_SCREENSHOT) }
     override fun onLaunchVoiceAssistFromKeyguard() { if (Prefs(this).on("lock")) startActivity(listenIntent(this)) }
 }
 

@@ -124,6 +124,11 @@ class CoreTest {
         }
     }
 
+    @Test fun taiFileCai() {
+        val apk = File.createTempFile("kiwi", ".apk").apply { writeBytes(ByteArray(300_000) { (it * 7).toByte() }) }
+        MiniHttp(0) { Res(200, "application/vnd.android.package-archive", file = apk) }.use { h -> assertArrayEquals(apk.readBytes(), URL("http://127.0.0.1:${h.port}/kiwi.apk").openStream().use { it.readBytes() }) }
+    }
+
     @Test fun hopKhoa() {
         val id = AtvId.create(); val plain = TvStore.idJson(id).toString().toByteArray()
         assertArrayEquals(plain, Box.open("s", Box.seal("s", plain))); assertThrows(Exception::class.java) { Box.open("t", Box.seal("s", plain)) }

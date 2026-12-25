@@ -89,7 +89,7 @@ open class KiwiActivity : Activity() {
     fun work(f: () -> Unit) { if (!pool.isShutdown) pool.execute(f) }
     // JSON có thể chứa U+2028, ký tự mà trình duyệt cũ coi là xuống dòng trong mã.
     private fun js(s: String) = runOnUiThread { if (!isDestroyed) web.evaluateJavascript(s.replace("\u2028", " ").replace("\u2029", " "), null) }
-    fun emit(event: String, data: JSONObject) = js("kiwiEvent(${JSONObject.quote(event)},$data)")
+    fun emit(event: String, data: JSONObject) = js("window.kiwiEvent&&kiwiEvent(${JSONObject.quote(event)},$data)")
 
     fun locked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
     fun unlocked(f: () -> Unit) = runOnUiThread {
