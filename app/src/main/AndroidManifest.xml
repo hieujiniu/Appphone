@@ -26,6 +26,7 @@
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <package android:name="com.google.android.youtube.tv" />
         <package android:name="com.google.android.apps.docs" />
+        <package android:name="com.google.android.apps.maps" />
         <package android:name="com.zing.zalo" />
     </queries>
 

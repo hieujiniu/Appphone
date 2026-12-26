@@ -2,7 +2,7 @@
 const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
 const root = path.join(__dirname, '../main/assets/ui'), out = process.argv[2];
 const mock = () => {
-  const S = window.MOCK = { you: 'ba tí', me: 'con', open: 'Dạ', who: 'Mẹ Diễm', remind: 'Tới giờ ngủ rồi con ơi', order: 'gemini,groq', geminiModel: 'gemini-flash-lite-latest', groqModel: 'openai/gpt-oss-120b', confirm: '1', lock: '1', rate: '1.0', has_gemini: false, has_groq: false, has_youtube: false, perms: { mic: true, contacts: false, call: false, sms: false, files: true }, assistant: false, mouth: true, ear: true, tvName: '', tvLinked: false, items: [], photo: 0, face: 0, record: false, locked: false, version: '1.0' };
+  const S = window.MOCK = { you: 'ba tí', me: 'con', open: 'Dạ', who: 'Mẹ Diễm', remind: 'Tới giờ ngủ rồi con ơi', order: 'gemini,groq', geminiModel: 'gemini-flash-lite-latest', groqModel: 'openai/gpt-oss-120b', confirm: '1', lock: '1', rate: '1.0', voice: 'Leda', voiceModel: 'gemini-4-live', local: '', pitch: '1.2', style: 'trẻ, ngọt', home: '', voices: ['vi-vn-x-gft-local', 'vi-vn-x-vic-local'], has_gemini: false, has_groq: false, has_youtube: false, perms: { mic: true, contacts: false, call: false, sms: false, files: true }, assistant: false, mouth: true, ear: true, tvName: '', tvLinked: false, items: [], photo: 0, face: 0, record: false, locked: false, version: '1.0' };
   window.CALLS = [];
   const files = [['Báo giá tủ bếp.pdf', 'PDF', 'Zalo'], ['Báo giá <b>sơn</b>.docx', 'DOCX', 'Zalo'], ['Bảng báo giá.xlsx', 'XLSX', 'Tải về']].map(([name, ext, from]) => ({ name, ext, from, path: '/x/' + name, day: '22/12/2026', read: ext === 'DOCX' }));
   const api = {
@@ -10,6 +10,7 @@ const mock = () => {
     start: () => { setTimeout(() => kiwiEvent('talk', { phase: 'listen', heard: '', ask: false }), 30); }, stop: () => kiwiEvent('talk', { phase: 'idle' }),
     ask: ({ text }) => { kiwiEvent('talk', { phase: 'think', heard: text }); setTimeout(() => kiwiEvent('talk', { phase: 'listen', say: 'Dạ, con gọi cho Lan, đúng không ba tí?', ask: true }), 60); },
     tvFind: () => [{ name: 'Xiaomi TV', host: '192.168.1.20' }], tvPair: () => true, tvCode: ({ code }) => { if (code !== 'A1B2C3') throw new Error('Mã chưa đúng'); S.tvName = 'Xiaomi TV'; return S; }, tvKiwi: () => { S.tvLinked = true; return { ...S, power: true }; },
+    voiceFind: () => [{ id: 'Leda', name: 'Leda', note: '' }, { id: 'vi-x-1', name: 'Bé <i>My</i>', note: 'Southern, Sweet' }], voiceTry: () => { if (S.voice === 'Zephyr') throw new Error('Mã Gemini chưa đúng'); return true; },
     share: ({ on }) => on ? 'http://192.168.1.23:8080' : null, files: () => files, items: () => S.items,
     itemAdd: (x) => { S.items = [...S.items, { id: 'a' + S.items.length, text: x.text || S.remind, daily: !!x.daily, time: x.time || '22:15', secs: x.secs, on: true }]; }, itemOn: ({ id, on }) => S.items = S.items.map((i) => i.id === id ? { ...i, on } : i), itemDel: ({ id }) => S.items = S.items.filter((i) => i.id !== id),
   };
@@ -40,7 +41,11 @@ const mock = () => {
   await p.click('[data-v=wait]'); await tap('step min 5'); await tap('add'); await p.waitForFunction(() => document.querySelectorAll('.time').length === 2); a = await last('itemAdd'); assert.equal(a.min, 50); assert(!('time' in a));
   await p.click('[data-v=rec]'); await shot('8-hengio'); await tap('on a0 0'); await p.waitForSelector('[data-do="on a0 1"]'); await tap('del a1'); await p.waitForFunction(() => document.querySelectorAll('.time').length === 1);
 
-  await p.click('[data-do="go caidat"]'); await p.fill('[data-k=gemini] [name=v]', 'khoa'); await p.click('[data-k=gemini] .btn'); await p.waitForFunction(() => MOCK.has_gemini); await p.waitForTimeout(40); await tap('flip confirm'); await p.waitForFunction(() => MOCK.confirm === '0'); await shot('9-caidat');
+  await p.click('[data-do="go caidat"]'); await p.fill('[data-k=gemini] [name=v]', 'khoa'); await p.click('[data-k=gemini] .btn'); await p.waitForFunction(() => MOCK.has_gemini); await p.waitForTimeout(40); await tap('flip confirm'); await p.waitForFunction(() => MOCK.confirm === '0');
+  const picked = () => p.$$eval('.voices [aria-pressed=true] b', (b) => b.map((x) => x.textContent));
+  assert.deepEqual(await picked(), ['Leda']); await tap('more'); await p.click('[data-do="voice vi-x-1"]'); await p.waitForFunction(() => MOCK.voice === 'vi-x-1' && CALLS.at(-1)[0] === 'voiceTry'); assert.deepEqual(await picked(), ['Bé <i>My</i>']); await shot('9-caidat');
+  await tap('voice Zephyr'); await p.waitForFunction(() => document.querySelector('#toast').textContent === 'Mã Gemini chưa đúng');
+  await tap('local vi-vn-x-vic-local'); await p.waitForFunction(() => MOCK.voice === '' && MOCK.local === 'vi-vn-x-vic-local'); await p.waitForTimeout(40); assert.deepEqual(await picked(), ['Giọng máy 2']);
   await p.evaluate(() => go('files')); await p.fill('[name=q]', 'báo giá'); await p.keyboard.press('Enter'); await p.waitForSelector('.ext'); assert((await text()).includes('<b>sơn</b>'), 'tên file phải hiện đúng chữ, không chạy thành HTML'); await shot('10-files');
   await tap('open 0'); assert.equal((await last('fileOpen')).path, '/x/Báo giá tủ bếp.pdf');
   await p.evaluate(() => go('youtube')); await p.fill('[name=q]', 'bolero'); await p.keyboard.press('Enter'); await p.waitForTimeout(40); assert.equal((await last('ytTv')).q, 'bolero'); await shot('11-youtube');

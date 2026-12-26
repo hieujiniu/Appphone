@@ -118,9 +118,32 @@ object Brain {
             return Act("youtube", mapOf("q" to query, "where" to if (phone) "phone" else if (tv) "tv" else ""))
         }
 
+        map(q.w.joinToString(" "))?.let { return it }
+
         val open = Regex("^(mo|vao|bat)( ung dung| app)? ").find(s)
         if (open != null) return Act("open", mapOf("name" to FOR_ME.replace(s, "").split(" ").size.let { q.from(open.value.trim().split(" ").size, it) }))
         return null
+    }
+
+    // So trên chữ còn dấu, vì bỏ dấu thì "bản đồ" lẫn với "bạn đó", "đường" lẫn với "Dương".
+    private const val MAPS = "(?:google ?maps?|gg ?maps?|maps?|bản đồ|ban do)"
+    private const val ME = "(?: (?:giúp|giùm|dùm))?(?: cho)?(?: (?:ba tí|ba|tôi|mình|tui|con))?"
+    private const val TO = "(?:đi )?(?:tới|đến|về|ra|qua|sang|toi|den|ve)"
+
+    /** "mở google maps chỉ đường tới chợ Bến Thành" -> chỉ đường; "tìm quán phở gần đây" -> tìm trên bản đồ. */
+    private fun map(said: String): Act? {
+        var s = " $said "
+        fun cut(r: String): Boolean { val t = s.replaceFirst(Regex(r, RegexOption.IGNORE_CASE), " "); return (t != s).also { s = t } }
+        val front = cut("^ (?:mở|vào|bật|dùng|lên|mo|vao)(?: (?:ứng dụng|app))? $MAPS (?:(?:rồi|và|để|lên|ra) )*")
+        val maps = front || cut(" (?:(?:trên|bằng|qua|trong|ở|tren|bang) $MAPS|(?:google|gg) ?maps?) $")
+        val mode = if (cut(" (?:(?:đi )?bằng|đi) xe (?:máy|gắn máy|honda) ")) "l" else if (cut(" (?:bằng cách )?đi bộ ")) "w" else ""
+        val way = cut("^ (?:chỉ|dẫn)$ME (?:đường|lối)$ME(?: $TO)? ") || cut("^ (?:tìm|xem|coi|kiếm|tim)$ME (?:đường|lối|duong)$ME $TO ") || maps && cut("^ (?:(?:đường|lối|duong)$ME )?$TO ")
+        val near = Regex("^ (?:tìm|kiếm) .+ (?:gần đây|gần nhất|gần nhà|gần chỗ này|quanh đây) $", RegexOption.IGNORE_CASE).matches(s) && !Regex(" (?:tin|tin nhắn|video|clip|phim|ảnh|hình|bài|nhạc|cuộc gọi) ", RegexOption.IGNORE_CASE).containsMatchIn(s)
+        val place = if (way) false else cut("^ (?:tìm|kiếm|tra|xem|coi|tim)(?: kiếm)?$ME (?:địa chỉ|vị trí|dia chi) ")
+        if (!(maps || way || near || place)) return null
+        if (!way) cut("^ (?:tìm kiếm|tìm|kiếm|tra|xem|coi|có|tim)$ME ")
+        cut(" cho (?:ba tí|ba|tôi|mình|tui|con) $")
+        return Act("map", mapOf("q" to s.trim(), "go" to if (way && s.isNotBlank()) "1" else "", "mode" to mode))
     }
 
     private const val ACTIONS = """none {} chỉ trả lời
@@ -129,6 +152,7 @@ call {"name"} gọi điện
 sms {"name","text"} nhắn tin SMS
 zalo {"name","text"} nhắn Zalo
 open {"name"} mở ứng dụng trên điện thoại
+map {"q","go","mode"} mở Google Maps ở đúng địa điểm q (tên hoặc địa chỉ đầy đủ), go là "1" khi muốn chỉ đường tới đó, mode là "l" xe máy, "w" đi bộ hoặc ""
 youtube {"q","where"} tìm YouTube, where là "tv" hoặc "phone"
 files {"q","where"} tìm file, where là "zalo" hoặc "drive" hoặc ""
 tv_off {} tắt TV ngay

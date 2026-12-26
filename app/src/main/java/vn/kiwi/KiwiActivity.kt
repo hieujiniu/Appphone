@@ -45,7 +45,7 @@ open class KiwiActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         if (isTv(this)) { startActivity(Intent(this, TvActivity::class.java)); finish(); return }
-        prefs = Prefs(this); phone = Phone(this); mouth = Mouth(this); tv = Tv(this, prefs); remind = Remind(prefs, tv, mouth); talk = Talk(this)
+        prefs = Prefs(this); phone = Phone(this); mouth = Mouth(this, prefs); tv = Tv(this, prefs); remind = Remind(prefs, tv, mouth); talk = Talk(this)
         web = WebView(this).apply {
             setBackgroundColor(DARK)
             settings.javaScriptEnabled = true
@@ -91,6 +91,8 @@ open class KiwiActivity : Activity() {
     private fun js(s: String) = runOnUiThread { if (!isDestroyed) web.evaluateJavascript(s.replace("\u2028", " ").replace("\u2029", " "), null) }
     fun emit(event: String, data: JSONObject) = js("window.kiwiEvent&&kiwiEvent(${JSONObject.quote(event)},$data)")
 
+    /** Mở khoá có cần khuôn mặt, vân tay hay mã không; false khi máy không đặt khoá hoặc Samsung đang giữ mở khoá. */
+    fun needsOwner() = getSystemService(KeyguardManager::class.java).isDeviceLocked
     fun locked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
     fun unlocked(f: () -> Unit) = runOnUiThread {
         if (!locked()) f() else getSystemService(KeyguardManager::class.java).requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() { override fun onDismissSucceeded() = f() })
@@ -107,7 +109,8 @@ open class KiwiActivity : Activity() {
             "stop" -> runOnUiThread { talk.stop() }
             "ask" -> runOnUiThread { talk.handle(s("text")) }
             "confirm" -> runOnUiThread { talk.confirm(x.optBoolean("yes")) }
-            "say" -> mouth.say(s("text"), prefs.get("rate").toFloatOrNull() ?: 1f)
+            "voiceTry" -> try { prefs.persona.let { w -> mouth.sample("${w.open} ${w.me} nghe. ${w.you.replaceFirstChar { it.uppercase() }} cần ${w.me} làm gì ạ?") } } catch (e: Exception) { throw Tv.Off(voiceError(e)) }
+            "voiceFind" -> return voiceFind()
 
             "perm" -> runOnUiThread { askPerm(s("p")) }
             "assistant" -> runOnUiThread { openFirst(Settings.ACTION_VOICE_INPUT_SETTINGS, Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS, Settings.ACTION_SETTINGS) }
@@ -141,7 +144,7 @@ open class KiwiActivity : Activity() {
 
             "files" -> { if (!phone.canFiles()) throw Tv.Off("Chưa được phép xem file trong máy"); return fileList(phone.files(s("q"), s("where"))) }
             "fileOpen" -> phone.open(File(s("path")))
-            "fileRead" -> { val t = Phone.read(File(s("path"))); if (t.isNullOrBlank()) throw Tv.Off("Chưa đọc được loại file này"); mouth.say(t, prefs.get("rate").toFloatOrNull() ?: 1f) }
+            "fileRead" -> { val t = Phone.read(File(s("path"))); if (t.isNullOrBlank()) throw Tv.Off("Chưa đọc được loại file này"); mouth.say(t, online = false) }
             "drive" -> phone.drive(s("q"))
             "web" -> if (s("url") in LINKS) phone.go(Intent(Intent.ACTION_VIEW, Uri.parse(s("url"))))
 
@@ -167,11 +170,27 @@ open class KiwiActivity : Activity() {
         Prefs.EDITABLE.forEach { if (it in Prefs.SECRET) j.put("has_$it", prefs.get(it).isNotEmpty()) else j.put(it, prefs.get(it)) }
         return j.put("perms", JSONObject(PERMS.mapValues { (k, v) -> if (k == "files") phone.canFiles() else phone.can(v) }))
             .put("assistant", Build.VERSION.SDK_INT >= 29 && getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_ASSISTANT))
-            .put("ear", recognizerOf(this) != null).put("mouth", mouth.vietnamese)
+            .put("ear", recognizerOf(this) != null).put("mouth", mouth.vietnamese).put("voices", JSONArray(mouth.voices))
             .put("tvName", if (tv.paired) prefs.tvName else "").put("tvLinked", tv.linked).put("items", prefs.items)
             .put("photo", stamp(prefs.photo)).put("face", stamp(prefs.face)).put("record", prefs.record.length() > 0)
             .put("locked", locked()).put("version", packageManager.getPackageInfo(packageName, 0).versionName)
     }
+    /** Giọng nữ tiếng Việt trong kho giọng của Google, giọng cao đứng trước. */
+    private fun voiceFind(): JSONArray {
+        val key = prefs.get("gemini").ifEmpty { throw Tv.Off("Chưa có mã Gemini") }
+        val r = Brain.post("https://generativelanguage.googleapis.com/v1beta/voices?type=prebuilt&gender=female&language_code=vi-VN&language_code=vi&page_size=100", mapOf("x-goog-api-key" to key), null).optJSONArray("voices") ?: JSONArray()
+        return JSONArray((0 until r.length()).map { r.getJSONObject(it) }.sortedBy { listOf("high", "medium", "low").indexOf(it.optString("pitch")).let { i -> if (i < 0) 3 else i } }
+            .map { JSONObject().put("id", it.getString("id")).put("name", it.optString("display_name").ifEmpty { it.getString("id") }).put("note", listOf("accent", "persona", "description").map { k -> it.optString(k) }.filter { t -> t.isNotEmpty() }.joinToString(", ").take(90)) })
+    }
+
+    private fun voiceError(e: Exception) = when {
+        e is Brain.Http && (e.code == 429 || "quota" in e.message!!.lowercase()) -> "Giọng trực tuyến hết lượt miễn phí lúc này, lát nữa thử lại"
+        e is Brain.Http && "api key" in e.message!!.lowercase() -> "Mã Gemini chưa đúng"
+        e is Brain.Http -> "Google chưa cho dùng giọng này: ${e.message!!.take(120)} (${e.code})"
+        e is java.io.IOException -> "Mạng đang yếu, chưa tải được giọng"
+        else -> "Chưa phát được giọng: ${e.message ?: e.javaClass.simpleName}"
+    }
+
     private fun stamp(f: File) = if (f.exists()) f.lastModified() else 0
 
     private fun youtube(q: String): JSONArray {

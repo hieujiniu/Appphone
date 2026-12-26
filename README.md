@@ -26,9 +26,28 @@ Một file cài `cai-dat/Kiwi.apk` dùng chung cho cả điện thoại và TV: 
 
 TV không có trình duyệt thì chép `Kiwi.apk` vào USB rồi mở bằng ứng dụng quản lý file trên TV.
 
-## Cập nhật
+## Cập nhật mà không phải điền lại mã
 
-Cài file mới đè lên file cũ, cài đặt vẫn giữ nguyên. File mới phải ký bằng đúng chìa khoá cũ, nên giữ kỹ `kiwi.keystore` và mật khẩu; mất thì phải gỡ app rồi cài lại từ đầu.
+1. Tải file `Kiwi.apk` mới về, mở app **File của bạn**, bấm vào file như lần đầu. **Đừng gỡ Kiwi cũ.**
+2. Máy hỏi thì bấm **Cập nhật**. Samsung báo bị chặn thì tắt **Tự động chặn** như lúc cài, xong bật lại.
+3. Mở Kiwi, vào **Cài đặt**, kéo xuống cuối để xem số bản. Mã, hình, lời nhắc và TV đã nối vẫn còn nguyên.
+
+Gỡ app thì mã mới mất. Máy không cho cài đè thì đừng gỡ vội, vì gỡ là phải điền lại từ đầu.
+
+Người làm file: bản mới phải ký bằng đúng chìa khoá cũ và tăng `versionCode`, nên giữ kỹ `kiwi.keystore` và mật khẩu.
+
+## Mở ứng dụng khi máy đang khoá
+
+Android không cho app nào mở ứng dụng khác khi máy còn khoá, trừ máy ảnh. Kiwi hiện khung mở khoá ngay khi nhận lệnh, nhìn vào máy hoặc chạm vân tay là ứng dụng mở liền. Hỏi đáp và điều khiển TV thì không cần mở khoá.
+
+- Khỏi phải vuốt sau khi nhận ra khuôn mặt: **Cài đặt > Bảo mật và quyền riêng tư**, phần khuôn mặt và vân tay, tắt **Ở lại màn hình khóa cho đến khi vuốt**.
+- Khỏi mở khoá khi ở nhà: **Cài đặt > Màn hình khoá > Extend Unlock**, thêm địa điểm nhà. Lúc đó ai cầm máy ở nhà cũng mở được.
+
+Tên mục có thể khác chút tuỳ bản Samsung.
+
+## Giọng nói
+
+**Cài đặt > Giọng của Kiwi**: bấm giọng nào là chọn và nghe thử giọng đó. Giọng trẻ lấy từ Google qua mã Gemini nên cần mạng, và câu Kiwi nói được gửi lên Google. Mất mạng thì Kiwi tự dùng giọng trong máy.
 
 ## Dựng từ mã nguồn
 

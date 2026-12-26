@@ -15,7 +15,7 @@ class Remind(private val prefs: Prefs, private val tv: Tv, private val mouth: Mo
         if (!tv.linked) throw Tv.Off("Chưa nối với Kiwi trên TV")
         val line = text.trim().ifEmpty { prefs.get("remind") }.take(120)
         val voice = if (rec) prefs.record.takeIf { it.length() > 0 }?.readBytes() ?: throw Tv.Off("Chưa ghi âm giọng nói")
-        else mouth.toFile(line, prefs.get("rate").toFloatOrNull() ?: 1f) ?: throw Tv.Off("Điện thoại chưa có giọng đọc tiếng Việt")
+        else mouth.toFile(line) ?: throw Tv.Off("Điện thoại chưa có giọng đọc tiếng Việt")
         // Gửi hình trước, và chỉ gửi lại khi đổi hình.
         val stamp = "${prefs.photo.lastModified()}-${prefs.tvSecret.take(8)}"
         if (prefs.photo.exists() && prefs.get("photoSent") != stamp) { tv.putPhoto(prefs.photo.readBytes()); prefs.set("photoSent", stamp) }
@@ -42,7 +42,8 @@ class Remind(private val prefs: Prefs, private val tv: Tv, private val mouth: Mo
 
 /** Một lượt trò chuyện: chào, nghe, hiểu, làm, báo lại. */
 class Talk(private val a: KiwiActivity) {
-    private class Reply(val say: String, val ask: Boolean = false, val then: (() -> Unit)? = null)
+    /** [then] là việc trên điện thoại, cần mở khoá mới làm được, trừ khi [free]. */
+    private class Reply(val say: String, val ask: Boolean = false, val free: Boolean = false, val then: (() -> Unit)? = null)
     private var pending: Reply? = null
     private var missed = 0
     private val history = ArrayDeque<Pair<String, String>>()
@@ -55,15 +56,25 @@ class Talk(private val a: KiwiActivity) {
     private fun emit(phase: String, heard: String? = null, say: String? = null, ask: Boolean = false) =
         a.emit("talk", JSONObject().put("phase", phase).putOpt("heard", heard).putOpt("say", say).put("ask", ask))
 
-    fun start() { stop(); missed = 0; pending = null; say(Reply("$open ${who.me} nghe"), true) }
+    fun start() { stop(); a.mouth.warm(); missed = 0; pending = null; say(Reply("$open ${who.me} nghe"), true) }
     fun stop() { ear.stop(); a.mouth.hush(); emit("idle") }
 
     private fun say(r: Reply, listen: Boolean = r.ask) {
-        emit("speak", say = r.say, ask = r.ask)
-        a.mouth.say(r.say, p.get("rate").toFloatOrNull() ?: 1f) {
-            r.then?.let { f -> if (!r.ask) a.work { try { f() } catch (e: Exception) { a.runOnUiThread { say(Reply(sorry(e))) } } } }
+        // Máy đang khoá: hiện khung mở khoá ngay lúc Kiwi bắt đầu nói, nhìn vào máy hay chạm vân tay là việc chạy liền.
+        val unlock = r.then != null && !r.ask && !r.free && a.locked()
+        val text = if (unlock && a.needsOwner()) "${r.say.trimEnd('.')}. ${who.you.replaceFirstChar { it.uppercase() }} mở khoá giúp ${who.me} nha." else r.say
+        emit("speak", say = text, ask = r.ask)
+        if (unlock) run(r)
+        a.mouth.say(text) {
+            if (!unlock && !r.ask) run(r)
             if (listen && !a.isFinishing) hear() else emit("idle")
         }
+    }
+
+    private fun run(r: Reply) {
+        val f = r.then ?: return
+        val job = { a.work { try { f() } catch (e: Exception) { a.runOnUiThread { say(Reply(sorry(e))) } } } }
+        if (r.free) job() else a.unlocked(job)
     }
 
     private fun hear() {
@@ -128,8 +139,7 @@ class Talk(private val a: KiwiActivity) {
     }
 
     /** Hỏi lại trước khi gọi hay nhắn, nếu Cài đặt đang bật. */
-    private fun sure(question: String, now: String, f: () -> Unit) = if (p.on("confirm")) Reply(question, true, f) else Reply(now, then = f)
-    private fun onPhone(f: () -> Unit): () -> Unit = { a.unlocked { a.work { f() } } }
+    private fun sure(question: String, now: String, f: () -> Unit) = if (p.on("confirm")) Reply(question, true, then = f) else Reply(now, then = f)
 
     private fun perform(act: Act): Reply? {
         val x = { k: String -> act.args[k]?.trim() ?: "" }
@@ -142,13 +152,16 @@ class Talk(private val a: KiwiActivity) {
                 if (!a.phone.can(android.Manifest.permission.READ_CONTACTS) && name.any { it.isLetter() }) { a.runOnUiThread { a.askPerm("contacts") }; return Reply("$open, ${who.you} cho ${who.me} xem danh bạ trước đã ạ.") }
                 val c = a.phone.contact(name) ?: return Reply("$open, ${who.me} không thấy ai tên $name trong danh bạ ạ.")
                 when {
-                    act.kind == "call" -> sure("$open, ${who.me} gọi cho ${c.name}, đúng không ${who.you}?", "$open, ${who.me} gọi cho ${c.name} ạ", onPhone { a.phone.call(c.number) })
+                    act.kind == "call" -> sure("$open, ${who.me} gọi cho ${c.name}, đúng không ${who.you}?", "$open, ${who.me} gọi cho ${c.name} ạ", { a.phone.call(c.number) })
                     body.isEmpty() -> Reply("$open, ${who.you} muốn nhắn ${c.name} nội dung gì ạ? Nói: nhắn ${c.name} là, rồi tới nội dung.")
-                    zalo -> Reply("$open, ${who.me} mở Zalo của ${c.name} và chép sẵn lời nhắn, ${who.you} dán rồi bấm gửi giúp ${who.me} ạ.", then = onPhone { a.phone.zalo(c.number, body) })
-                    else -> sure("$open, ${who.me} nhắn cho ${c.name}: $body. Gửi nha ${who.you}?", "$open, ${who.me} nhắn cho ${c.name} ạ", onPhone { if (a.phone.sms(c.number, body)) a.runOnUiThread { say(Reply("$open, ${who.me} gửi tin cho ${c.name} rồi ạ.")) } })
+                    zalo -> Reply("$open, ${who.me} mở Zalo của ${c.name} và chép sẵn lời nhắn, ${who.you} dán rồi bấm gửi giúp ${who.me} ạ.", then = { a.phone.zalo(c.number, body) })
+                    else -> sure("$open, ${who.me} nhắn cho ${c.name}: $body. Gửi nha ${who.you}?", "$open, ${who.me} nhắn cho ${c.name} ạ", { if (a.phone.sms(c.number, body)) a.runOnUiThread { say(Reply("$open, ${who.me} gửi tin cho ${c.name} rồi ạ.")) } })
                 }
             }
-            "open" -> a.phone.app(name)?.let { (label, i) -> Reply("$open, ${who.me} mở $label ạ", then = onPhone { a.phone.go(i) }) }
+            // Máy ảnh là ứng dụng duy nhất Android cho mở ngay trên màn hình khoá.
+            "open" -> if (Regex("camera|may anh|chup (hinh|anh)").matches(plain(name))) Reply("$open, ${who.me} mở máy ảnh ạ", free = true) { a.phone.camera(a.locked()) }
+                else a.phone.app(name)?.let { (label, i) -> Reply("$open, ${who.me} mở $label ạ") { a.phone.go(i) } }
+            "map" -> map(x("q"), x("go") == "1", x("mode"))
             "files" -> files(x("q"), x("where"))
             "youtube" -> youtube(x("q"), x("where"))
             "tv_off" -> if (a.tv.off()) Reply("$open, ${who.me} tắt TV rồi ạ.") else Reply("$open, TV đang tắt sẵn rồi ạ.")
@@ -168,8 +181,15 @@ class Talk(private val a: KiwiActivity) {
         }
     }
 
+    private fun map(said: String, go: Boolean, mode: String): Reply {
+        val home = go && Regex("nha( (minh|toi|ba|ba ti|con|em|anh))?").matches(plain(said))
+        val q = if (home) p.get("home").ifEmpty { return Reply("$open, ${who.you} ghi địa chỉ nhà trong Cài đặt trước thì ${who.me} mới chỉ đường về nhà được ạ.") } else said
+        val what = if (q.isEmpty()) "mở Google Maps" else if (go) "chỉ đường tới ${if (home) "nhà" else q}" else "tìm $q trên Google Maps"
+        return Reply("$open, ${who.me} $what ạ") { a.phone.map(q, go, mode) }
+    }
+
     private fun files(q: String, where: String): Reply {
-        if (where == "drive") return Reply("$open, ${who.me} tìm trong Drive ạ", then = onPhone { a.phone.drive(q) })
+        if (where == "drive") return Reply("$open, ${who.me} tìm trong Drive ạ", then = { a.phone.drive(q) })
         if (!a.phone.canFiles()) { a.runOnUiThread { a.askPerm("files") }; return Reply("$open, ${who.you} cho ${who.me} xem file trong máy trước đã ạ.") }
         if (a.locked()) return Reply("$open, ${who.you} mở khoá điện thoại thì ${who.me} mới tìm file được ạ.")
         val f = a.phone.files(q, where)
@@ -180,7 +200,7 @@ class Talk(private val a: KiwiActivity) {
     private fun youtube(q: String, where: String): Reply {
         val onTv = where == "tv" || where != "phone" && a.tv.paired
         val what = if (q.isEmpty()) "YouTube" else "$q trên YouTube"
-        if (!onTv) return Reply("$open, ${who.me} mở $what ạ", then = onPhone { a.phone.youtube(q) })
+        if (!onTv) return Reply("$open, ${who.me} mở $what ạ", then = { a.phone.youtube(q) })
         a.youtubeOnTv(q)
         return Reply("$open, ${who.me} mở $what trên TV rồi ạ.")
     }

@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.ContactsContract.CommonDataKinds.Phone as Tel
+import android.provider.MediaStore
 import android.telephony.SmsManager
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
@@ -90,10 +91,21 @@ class Phone(private val a: Activity) {
     }
 
     fun youtube(q: String) = go(Intent(Intent.ACTION_VIEW, Uri.parse(if (q.isEmpty()) "https://www.youtube.com/" else "https://www.youtube.com/results?search_query=" + Uri.encode(q))))
+
+    /** Có tên chỗ thì tìm luôn trên bản đồ, hoặc bắt đầu chỉ đường; [mode]: l = xe máy, w = đi bộ, trống = để Maps tự chọn. */
+    fun map(q: String, go: Boolean, mode: String) {
+        val e = Uri.encode(q)
+        val i = if (q.isEmpty()) a.packageManager.getLaunchIntentForPackage(MAPS) else Intent(Intent.ACTION_VIEW, Uri.parse(if (go) "google.navigation:q=$e" + (if (mode in setOf("l", "w")) "&mode=$mode" else "") else "geo:0,0?q=$e")).setPackage(MAPS)
+        try { go(i ?: throw ActivityNotFoundException()) }
+        catch (_: ActivityNotFoundException) { go(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/" + if (go) "dir/?api=1&destination=$e" else "search/?api=1&query=$e"))) }
+    }
+
+    fun camera(locked: Boolean) = go(Intent(if (locked) MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE else MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
     fun go(i: Intent) = a.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     companion object {
         val READABLE = setOf("txt", "docx")
+        private const val MAPS = "com.google.android.apps.maps"
 
         fun source(path: String) = when { path.contains("/zalo", true) -> "Zalo"; path.contains("/download", true) -> "Tải về"; path.contains("drive", true) -> "Drive"; else -> "Trong máy" }
 

@@ -44,6 +44,28 @@ class CoreTest {
             "tìm cải lương trên YouTube" to "youtube q=cải lương",
             "tìm file báo giá tủ bếp trong Zalo" to "files q=báo giá tủ bếp where=zalo",
             "tìm tài liệu hợp đồng trên drive" to "files q=hợp đồng where=drive",
+            "mở Google Maps" to "map",
+            "mở bản đồ" to "map",
+            "mở google maps tìm 123 Lê Lợi quận 1" to "map q=123 Lê Lợi quận 1",
+            "mở google map tìm địa chỉ chợ Bến Thành" to "map q=chợ Bến Thành",
+            "mở google maps bệnh viện Chợ Rẫy" to "map q=bệnh viện Chợ Rẫy",
+            "mở Google Maps chỉ đường cho ba tí tới chợ Bến Thành" to "map q=chợ Bến Thành go=1",
+            "mở google maps đi tới sân bay Tân Sơn Nhất bằng xe máy" to "map q=sân bay Tân Sơn Nhất go=1 mode=l",
+            "chỉ đường tới Vincom Thủ Đức" to "map q=Vincom Thủ Đức go=1",
+            "Kiwi ơi chỉ đường về nhà" to "map q=nhà go=1",
+            "dẫn đường đi bộ đến công viên Tao Đàn" to "map q=công viên Tao Đàn go=1 mode=w",
+            "tìm đường đi đến bến xe miền Tây" to "map q=bến xe miền Tây go=1",
+            "tìm quán phở gần đây" to "map q=quán phở gần đây",
+            "tìm cây xăng trên google maps" to "map q=cây xăng",
+            "tìm địa chỉ 45 Nguyễn Trãi" to "map q=45 Nguyễn Trãi",
+            "mo google maps tim duong toi cho ben thanh" to "map q=cho ben thanh go=1",
+            "gọi cho Dương" to "call name=Dương",
+            "tìm video gần đây" to null,
+            "đường về quê xa không" to null,
+            "có gì mới gần đây" to null,
+            "vẽ cho con cái bản đồ" to null,
+            "mở bản đồ đường tới chợ Bến Thành" to "map q=chợ Bến Thành go=1",
+            "tìm chợ Bến Thành google maps" to "map q=chợ Bến Thành",
             "tắt tivi" to "tv_off",
             "tắt TV sau 30 phút" to "tv_remind min=30",
             "tắt tivi sau nửa tiếng nha" to "tv_remind min=30",
@@ -78,6 +100,35 @@ class CoreTest {
         val a = Brain.readAct("```json\n{\"say\":\"**Dạ** mai mưa [xem](http://x)\",\"action\":\"youtube\",\"args\":{\"q\":\"lý con sáo\",\"n\":2}}\n```")
         assertEquals("youtube", a.kind); assertEquals("Dạ mai mưa xem", a.say); assertEquals("lý con sáo", a.args["q"]); assertEquals("2", a.args["n"])
         assertTrue(Brain.prompt(Persona("ba tí", "con", "Dạ", "Mẹ Diễm")).contains("ba tí"))
+    }
+
+    /** Google giả: gửi tin bị cắt khúc, ping xen giữa, tin dài; máy đọc phải ghép đúng và trả đúng khung. */
+    @Test fun giongTrucTuyen() {
+        val srv = java.net.ServerSocket(0); val got = java.util.Collections.synchronizedList(ArrayList<String>()); val pcm = ByteArray(70_000) { (it * 3).toByte() }
+        thread(isDaemon = true) { while (true) srv.accept().use { c -> runCatching {
+            val i = java.io.DataInputStream(c.inputStream); val o = java.io.DataOutputStream(c.outputStream); val h = StringBuilder(); while (!h.endsWith("\r\n\r\n")) h.append(i.read().toChar())
+            got += h.lineSequence().first()
+            fun recv(): Pair<Int, String> { val op = i.readUnsignedByte(); val b = i.readUnsignedByte(); assertTrue("khung của máy khách phải che", b >= 128); val n = when (b - 128) { 126 -> i.readUnsignedShort(); 127 -> i.readLong().toInt(); else -> b - 128 }
+                val m = ByteArray(4).also { i.readFully(it) }; val d = ByteArray(n).also { i.readFully(it) }; return (op and 15) to String(ByteArray(n) { (d[it].toInt() xor m[it % 4].toInt()).toByte() }) }
+            fun send(op: Int, d: ByteArray) { o.write(op); if (d.size < 126) o.write(d.size) else if (d.size < 65536) { o.write(126); o.writeShort(d.size) } else { o.write(127); o.writeLong(d.size.toLong()) }; o.write(d); o.flush() }
+            o.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n".toByteArray())
+            val set = JSONObject(recv().second).getJSONObject("setup"); got += set.getString("model") + " " + set.getJSONObject("generationConfig").getJSONObject("speechConfig").getJSONObject("voiceConfig").getJSONObject("prebuiltVoiceConfig").getString("voiceName")
+            if ("sai" in h) { send(0x88, byteArrayOf(3, 0xEF.toByte()) + "API key not valid".toByteArray()); return@runCatching }
+            send(0x82, "{\"setupComplete\":{}}".toByteArray())
+            while (true) { val t = JSONObject(recv().second).getJSONObject("realtimeInput").getString("text"); got += t
+                send(0x89, "p".toByteArray()); got += "pong ${recv()}"
+                val a = "{\"serverContent\":{\"modelTurn\":{\"parts\":[{\"inlineData\":{\"data\":\"${java.util.Base64.getEncoder().encodeToString(pcm)}\"}}]},\"outputTranscription\":{\"text\":\"Dạ con nghe.\"}}}".toByteArray()
+                send(0x02, a.copyOfRange(0, 1000)); send(0x80, a.copyOfRange(1000, a.size)); send(0x81, "{\"serverContent\":{\"generationComplete\":true}}".toByteArray()); send(0x81, "{\"serverContent\":{\"turnComplete\":true}}".toByteArray()) }
+        } } }
+        val cfg = VoiceCfg("khoa+1", "gemini-4-live", "Leda", "ngọt"); val url = "ws://127.0.0.1:${srv.localPort}/ws"
+        LiveVoice(cfg, url).use { v ->
+            repeat(2) { val all = java.io.ByteArrayOutputStream(); assertTrue(sameWords(v.read("Dạ con nghe") { b -> all.write(b) }, "Dạ con nghe")); assertArrayEquals(pcm, all.toByteArray()) }
+            assertTrue(v.fresh); v.close(); assertFalse(v.fresh)
+        }
+        assertEquals(listOf("GET /ws?key=khoa%2B1 HTTP/1.1", "models/gemini-4-live Leda", "«Dạ con nghe»", "pong (10, p)", "«Dạ con nghe»", "pong (10, p)"), got.toList())
+        val e = assertThrows(Brain.Http::class.java) { LiveVoice(cfg.copy(key = "sai"), url) }; assertEquals(1007, e.code); assertEquals("API key not valid", e.message)
+        assertFalse(sameWords("Dạ, con chào ba tí, hôm nay ba tí khoẻ không ạ", "Dạ con nghe")); assertFalse(sameWords("", "Dạ con nghe"))
+        val w = Mouth.wav(byteArrayOf(1, 2, 3, 4)); assertEquals(48, w.size); assertEquals(40, w[4].toInt()); assertEquals(4, w[40].toInt())
     }
 
     @Test fun lichHen() {

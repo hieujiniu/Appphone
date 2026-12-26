@@ -33,9 +33,11 @@ class Prefs(private val c: Context) {
             "you" to "ba tí", "me" to "con", "open" to "Dạ", "who" to "Mẹ Diễm", "remind" to "Tới giờ ngủ rồi con ơi",
             "order" to "gemini,groq", "geminiModel" to "gemini-flash-lite-latest", "groqModel" to "openai/gpt-oss-120b",
             "confirm" to "1", "lock" to "1", "rate" to "1.0",
+            "voice" to "Leda", "voiceModel" to "gemini-4-live", "pitch" to "1.2",
+            "style" to "cô gái trẻ miền Nam chừng hai mươi tuổi, giọng trong và ngọt, điệu đà, nhí nhảnh, như em gái cưng nói chuyện với người nhà",
         )
         /** Những mục giao diện được phép sửa. */
-        val EDITABLE = setOf("you", "me", "open", "who", "remind", "order", "geminiModel", "groqModel", "confirm", "lock", "rate", "gemini", "groq", "youtube")
+        val EDITABLE = setOf("you", "me", "open", "who", "remind", "order", "geminiModel", "groqModel", "confirm", "lock", "rate", "gemini", "groq", "youtube", "voice", "voiceModel", "local", "pitch", "style", "home")
         val SECRET = setOf("gemini", "groq", "youtube")
     }
 }

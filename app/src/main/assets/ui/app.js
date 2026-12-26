@@ -25,7 +25,7 @@ let S = { perms: {}, items: [], you: 'ba tí', me: 'con', open: 'Dạ', who: 'M�
 let page = 'home', seq = 0, toastTimer;
 const waits = {};
 // Những gì đang chọn trên từng trang, không cần nhớ sau khi tắt app.
-const V = { guide: 'phone', where: '', q: '', files: null, yq: '', vids: null, voice: 'tts', mode: 'clock', time: '21:30', daily: true, min: 45, secs: 10, text: '', tvs: null, code: false, share: '', rec: false, busy: '', hint: '', talk: { phase: 'idle' }, last: '' };
+const V = { guide: 'phone', where: '', q: '', files: null, yq: '', vids: null, voice: 'tts', mode: 'clock', time: '21:30', daily: true, min: 45, secs: 10, text: '', tvs: null, code: false, share: '', rec: false, busy: '', hint: '', more: null, talk: { phase: 'idle' }, last: '' };
 
 const native = (method, args = {}) => new Promise((ok, no) => { waits[++seq] = [ok, no]; KiwiNative.call(seq, method, JSON.stringify(args)); });
 window.kiwiReply = (id, r) => { const w = waits[id]; delete waits[id]; if (w) 'err' in r ? w[1](new Error(r.err)) : w[0](r.ok); };
@@ -122,18 +122,19 @@ ${V.mode === 'clock' ? `<div class="two"><input class="field" type="time" data-v
 
   caidat: () => `<div class="pad">${head('Cài đặt')}
 <section style="flex-direction:row;align-items:center;gap:18px"><span style="width:92px;height:92px;display:block">${face().replace('class="face"', 'class="face" style="width:92px;height:92px"')}</span><span class="grow" style="display:flex;flex-direction:column;gap:9px;align-items:flex-start"><span>“${esc(S.open)} ${esc(S.me)} nghe, ${esc(S.you)} ơi”</span><span style="display:flex;gap:9px">${btn('pick face', 'Đổi hình Kiwi', 'gold')}${S.face ? btn('faceReset', 'Bỏ') : ''}</span></span></section>
-<section><h2>Xưng hô</h2><div class="rows">${[['you', 'Kiwi gọi tôi là'], ['me', 'Kiwi xưng là'], ['open', 'Mở đầu câu bằng'], ['who', 'Người nhắc trên TV'], ['remind', 'Lời nhắc có sẵn']].map(([k, l]) => `<label><span style="width:44%">${l}</span><input class="field" style="flex:1;min-width:0;text-align:right;color:var(--gold);font-weight:500" data-set="${k}" value="${esc(S[k])}" maxlength="${k === 'remind' ? 120 : 24}"></label>`).join('')}</div></section>
+<section><h2>Xưng hô</h2><div class="rows">${[['you', 'Kiwi gọi tôi là'], ['me', 'Kiwi xưng là'], ['open', 'Mở đầu câu bằng'], ['who', 'Người nhắc trên TV'], ['remind', 'Lời nhắc có sẵn'], ['home', 'Địa chỉ nhà']].map(([k, l]) => `<label><span style="width:44%">${l}</span><input class="field" style="flex:1;min-width:0;text-align:right;color:var(--gold);font-weight:500" data-set="${k}" value="${esc(S[k])}" maxlength="${k === 'remind' || k === 'home' ? 120 : 24}" ${k === 'home' ? 'placeholder="Số nhà, đường"' : ''}></label>`).join('')}</div></section>
 <section><h2>Thứ tự dùng AI</h2><p class="mute">Hết lượt ở trên thì tự chuyển xuống dưới</p>
 ${S.order.split(',').map((a, n) => `<div style="display:flex;flex-direction:column;gap:10px;padding:14px 0;border-bottom:1px solid var(--line)"><div style="display:flex;align-items:center;gap:14px"><span style="font-size:26px;font-weight:300;color:var(--gold);width:20px">${n + 1}</span><span class="grow"><b>${{ gemini: 'Gemini', groq: 'Groq' }[a]}</b><small>${S['has_' + a] ? 'Đã có mã, sẵn sàng' : 'Chưa có mã'}</small></span><button class="ibtn" data-do="swap" aria-label="Đổi thứ tự">${ic(n ? 'up' : 'down', 22)}</button></div>${key(a)}</div>`).join('')}</section>
+${voices()}
 <section><h2>Nghe và nói</h2><div class="rows">
 <div><span class="grow"><b>Gọi bằng nút bên hông</b><small>${S.assistant ? 'Đang bật, giữ nút 1 giây' : 'Chưa bật'}</small></span>${btn('assistant', S.assistant ? 'Xem' : 'Bật', S.assistant ? '' : 'gold')}</div>
-<div><span class="grow"><b>Dùng khi khoá màn hình</b><small>Chỉ hỏi đáp và điều khiển TV, việc khác phải mở khoá</small></span>${sw('flip lock', S.lock === '1', 'Dùng khi khoá màn hình')}</div>
+<div><span class="grow"><b>Dùng khi khoá màn hình</b><small>Hỏi đáp, điều khiển TV, chụp ảnh chạy ngay. Mở ứng dụng, gọi, nhắn thì nhìn vào máy hoặc chạm vân tay</small></span>${sw('flip lock', S.lock === '1', 'Dùng khi khoá màn hình')}</div>
 <div><span class="grow"><b>Hỏi lại cho chắc</b><small>Trước khi gọi điện và nhắn tin</small></span>${sw('flip confirm', S.confirm === '1', 'Hỏi lại cho chắc')}</div>
 <label><span>Tốc độ nói</span><input type="range" min="0.7" max="1.5" step="0.1" value="${esc(S.rate)}" data-set="rate" aria-label="Tốc độ nói"></label></div></section>
 <section><h2>Tìm YouTube ngay trên điện thoại</h2><p class="mute">Không bắt buộc. ${S.has_youtube ? 'Đã có mã YouTube.' : 'Cần mã YouTube Data API của Google.'}</p>${key('youtube')}</section>
 ${btn('go huongdan', 'Hướng dẫn cài điện thoại và TV', 'big')}
-<details><summary>Dành cho người rành máy</summary><div class="rows">${[['geminiModel', 'Tên mô hình Gemini'], ['groqModel', 'Tên mô hình Groq']].map(([k, l]) => `<label style="flex-direction:column;align-items:stretch;gap:8px">${l}<input class="field" data-set="${k}" value="${esc(S[k])}" autocapitalize="off"></label>`).join('')}</div></details>
-<p class="mute" style="text-align:center">Kiwi ${esc(S.version)}</p></div>`,
+<details><summary>Dành cho người rành máy</summary><div class="rows">${[['geminiModel', 'Tên mô hình Gemini'], ['voiceModel', 'Tên mô hình giọng nói'], ['groqModel', 'Tên mô hình Groq']].map(([k, l]) => `<label style="flex-direction:column;align-items:stretch;gap:8px">${l}<input class="field" data-set="${k}" value="${esc(S[k])}" autocapitalize="off"></label>`).join('')}</div></details>
+<p class="mute" style="text-align:center">Kiwi ${esc(S.version)}<br>Cập nhật: mở file Kiwi.apk mới rồi bấm Cập nhật. Đừng gỡ bản cũ thì mã và cài đặt vẫn còn nguyên.</p></div>`,
 
   huongdan: () => {
     const li = (ok, t, p, more = '') => `<li class="${ok ? 'ok' : ''}"><b>${t}</b><p>${p}</p>${ok ? '' : more}</li>`;
@@ -141,6 +142,7 @@ ${btn('go huongdan', 'Hướng dẫn cài điện thoại và TV', 'big')}
 ${seg('guide', [['phone', 'Điện thoại'], ['tv', 'TV']], 'Chọn máy')}
 <ol>${V.guide === 'phone' ? [
       li(S.assistant, 'Gọi Kiwi bằng nút bên hông', 'Bấm nút dưới, chọn Ứng dụng trợ lý thiết bị rồi chọn Kiwi. Nếu giữ nút bên hông vẫn ra Bixby hay menu tắt máy: vào Cài đặt, Tính năng nâng cao, Phím Cạnh, phần Nhấn giữ chọn Trợ lý kỹ thuật số. Từ đó muốn tắt điện thoại thì giữ Phím Cạnh cùng phím Giảm âm lượng.', btn('assistant', 'Mở cài đặt trợ lý', 'gold')),
+      li(false, 'Mở ứng dụng khi máy đang khoá', 'Android không cho app nào tự mở khoá thay chủ máy. Để Kiwi mở được liền: vào Cài đặt, Bảo mật và quyền riêng tư, phần khuôn mặt và vân tay, tắt “Ở lại màn hình khóa cho đến khi vuốt”. Khi ra lệnh, chỉ cần nhìn vào máy hoặc chạm vân tay. Muốn khỏi mở khoá khi ở nhà: vào Cài đặt, Màn hình khoá, chọn Extend Unlock rồi thêm địa điểm nhà. Lưu ý lúc đó ai cầm máy ở nhà cũng mở được.'),
       li(S.perms.mic, 'Micro', 'Để Kiwi nghe được giọng nói.', btn('perm mic', 'Cho phép', 'gold')),
       li(S.mouth, 'Giọng đọc tiếng Việt', 'Trong trang mở ra, chọn công cụ của Google rồi tải giọng Tiếng Việt. Xong thì tắt Kiwi mở lại.', btn('voices', 'Mở cài đặt giọng đọc', 'gold')),
       li(S.has_gemini, 'Mã Gemini miễn phí', 'Bấm Lấy mã, đăng nhập Google, tạo mã rồi chép và dán vào đây. Gói miễn phí của Google có thể dùng câu hỏi để cải thiện sản phẩm, nên đừng nói chuyện riêng tư quá.', key('gemini')),
@@ -158,6 +160,21 @@ ${seg('guide', [['phone', 'Điện thoại'], ['tv', 'TV']], 'Chọn máy')}
       li(false, 'Chiếu thử', `Vào Hẹn giờ, chọn hình ${esc(S.who)}, bấm Chiếu thử. Hình hiện, giọng nói lặp lại, hết 10 giây TV tự tắt là xong.`, btn('go hengio', 'Mở Hẹn giờ')),
     ].join('')}</ol></div>`;
   },
+};
+
+const VOICES = [['Leda', 'Trẻ trung'], ['Laomedeia', 'Vui tươi'], ['Zephyr', 'Trong sáng'], ['Aoede', 'Nhẹ nhàng, thoáng'], ['Achernar', 'Mềm mại, nhỏ nhẹ']];
+const voices = () => {
+  const row = (on, act, name, note) => `<button data-do="${esc(act)}" aria-pressed="${on}"><span class="grow"><b>${esc(name)}</b>${note ? `<small>${esc(note)}</small>` : ''}</span>${ic(on ? 'check' : 'speak')}</button>`;
+  const online = [...VOICES, ...(V.more || []).map((v) => [v.id, v.note, v.name])];
+  if (S.voice && !online.some(([v]) => v === S.voice)) online.unshift([S.voice, 'Đang dùng']);
+  return `<section><h2>Giọng của Kiwi</h2><p class="mute">Bấm giọng nào là chọn và nghe thử giọng đó.</p>
+${S.has_gemini ? `<div class="rows voices">${online.map(([v, note, name]) => row(S.voice === v, 'voice ' + v, name || v, note)).join('')}</div>
+${V.more ? '' : btn('more', V.busy || 'Tìm thêm giọng nữ Việt')}
+<label style="display:flex;flex-direction:column;gap:8px">Kiểu nói<input class="field" data-set="style" value="${esc(S.style)}" maxlength="160"></label>
+<p class="mute">Giọng này lấy từ Google qua mã Gemini, nên câu Kiwi nói được gửi lên Google. Muốn giữ kín thì chọn giọng trong máy.</p>` : '<p class="mute">Dán mã Gemini ở trên thì có thêm giọng nữ trẻ.</p>'}
+<h2 style="font-size:16px;margin-top:8px">Giọng trong máy</h2><p class="mute">Dùng khi mất mạng</p>
+<div class="rows voices">${(S.voices?.length ? S.voices : ['']).map((v, n) => row((!S.voice || !S.has_gemini) && (S.local || S.voices?.[0] || '') === v, 'local ' + v, `Giọng máy ${n + 1}`)).join('')}
+<label><span>Độ trẻ của giọng máy</span><input type="range" min="0.8" max="1.6" step="0.1" value="${esc(S.pitch)}" data-set="pitch" aria-label="Độ trẻ của giọng máy"></label></div></section>`;
 };
 
 const key = (k) => `<form class="key" data-form="key" data-k="${k}"><input class="field" type="password" name="v" aria-label="Mã ${k}" placeholder="${S['has_' + k] ? 'Dán mã mới để thay' : 'Dán mã vào đây'}" autocomplete="off"><button class="btn">Lưu</button>${k === 'youtube' || S['has_' + k] ? '' : `<button type="button" class="btn gold" style="white-space:nowrap" data-do="get ${k}">Lấy mã</button>`}</form>`;
@@ -209,6 +226,9 @@ const DO = {
   open: (n) => native('fileOpen', { path: V.files[n].path }), read: (n) => native('fileRead', { path: V.files[n].path }),
   drive: () => native('drive', { q: V.q }),
   video: async (n) => { await native('ytTv', { id: V.vids[n].id }); toast('Đang mở trên TV'); },
+  voice: async (v) => { await set('voice', v); draw(); await native('voiceTry'); },
+  local: async (v = '') => { await set('local', v); await DO.voice(''); },
+  more: () => busy('Đang tìm…', async () => { V.more = (await native('voiceFind')).filter((v) => !VOICES.some(([k]) => k === v.id)); if (!V.more.length) toast('Google chưa có thêm giọng nữ Việt'); }),
   swap: async () => { await set('order', S.order.split(',').reverse().join(',')); draw(); },
   flip: async (k) => { await set(k, S[k] === '1' ? '0' : '1'); draw(); },
 };
