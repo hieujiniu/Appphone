@@ -38,7 +38,14 @@ Người làm file: bản mới phải ký bằng đúng chìa khoá cũ và tă
 
 ## Mở ứng dụng khi máy đang khoá
 
-Android không cho app nào mở ứng dụng khác khi máy còn khoá, trừ máy ảnh. Kiwi hiện khung mở khoá ngay khi nhận lệnh, nhìn vào máy hoặc chạm vân tay là ứng dụng mở liền. Hỏi đáp và điều khiển TV thì không cần mở khoá.
+Android không cho app nào mở ứng dụng khác khi máy còn khoá, trừ máy ảnh. Kiwi hiện khung mở khoá ngay khi nhận lệnh, nhìn vào máy hoặc chạm vân tay là ứng dụng mở liền.
+
+Hỏi đáp, gọi điện, nhắn SMS và điều khiển TV thì không cần mở khoá, nên ai cầm máy cũng gọi, nhắn được. Không muốn vậy thì tắt **Dùng khi khoá màn hình** trong Cài đặt của Kiwi. Gọi và nhắn Zalo vẫn phải mở khoá.
+
+## Zalo
+
+- **Gọi:** "gọi Zalo cho Lan". Kiwi bấm giúp dòng **Gọi điện Zalo** mà Zalo thêm vào danh bạ máy, nên Zalo cần quyền Danh bạ. Ai chưa có dòng đó thì Kiwi mở khung chat để tự bấm gọi.
+- **Nhắn:** "nhắn Zalo cho Lan là mai họp lúc 9 giờ". Kiwi mở đúng khung chat và chép sẵn lời nhắn, còn dán và bấm gửi thì phải tự làm vì Zalo không cho app khác gửi thay.
 
 - Khỏi phải vuốt sau khi nhận ra khuôn mặt: **Cài đặt > Bảo mật và quyền riêng tư**, phần khuôn mặt và vân tay, tắt **Ở lại màn hình khóa cho đến khi vuốt**.
 - Khỏi mở khoá khi ở nhà: **Cài đặt > Màn hình khoá > Extend Unlock**, thêm địa điểm nhà. Lúc đó ai cầm máy ở nhà cũng mở được.

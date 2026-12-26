@@ -60,6 +60,10 @@ class CoreTest {
             "tìm địa chỉ 45 Nguyễn Trãi" to "map q=45 Nguyễn Trãi",
             "mo google maps tim duong toi cho ben thanh" to "map q=cho ben thanh go=1",
             "gọi cho Dương" to "call name=Dương",
+            "gọi zalo cho Lan" to "zalo_call name=Lan",
+            "gọi điện cho chú Bảy qua Zalo" to "zalo_call name=chú Bảy",
+            "gọi Lan bằng zalo đi" to "zalo_call name=Lan",
+            "gọi điện zalo Lan" to "zalo_call name=Lan",
             "tìm video gần đây" to null,
             "đường về quê xa không" to null,
             "có gì mới gần đây" to null,
@@ -100,6 +104,11 @@ class CoreTest {
         val a = Brain.readAct("```json\n{\"say\":\"**Dạ** mai mưa [xem](http://x)\",\"action\":\"youtube\",\"args\":{\"q\":\"lý con sáo\",\"n\":2}}\n```")
         assertEquals("youtube", a.kind); assertEquals("Dạ mai mưa xem", a.say); assertEquals("lý con sáo", a.args["q"]); assertEquals("2", a.args["n"])
         assertTrue(Brain.prompt(Persona("ba tí", "con", "Dạ", "Mẹ Diễm")).contains("ba tí"))
+    }
+
+    @Test fun dongGoiZalo() {
+        assertTrue(Phone.voiceRow("vnd.android.cursor.item/vnd.com.zing.zalo.call", null, "Zalo")); assertTrue(Phone.voiceRow("vnd.android.cursor.item/x", null, "Gọi điện Zalo"))
+        assertFalse(Phone.voiceRow("vnd.android.cursor.item/vnd.com.zing.zalo.videocall", null, "Gọi video Zalo")); assertFalse(Phone.voiceRow("vnd.android.cursor.item/vnd.com.zing.zalo.chat", null, "Nhắn tin Zalo"))
     }
 
     /** Google giả: gửi tin bị cắt khúc, ping xen giữa, tin dài; máy đọc phải ghép đúng và trả đúng khung. */

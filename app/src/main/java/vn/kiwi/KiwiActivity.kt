@@ -266,7 +266,7 @@ open class KiwiActivity : Activity() {
         private const val SHARE_PORT = 8080
         private val YT_ID = Regex("[A-Za-z0-9_-]{11}")
         private val PERMS = mapOf("mic" to P.RECORD_AUDIO, "contacts" to P.READ_CONTACTS, "call" to P.CALL_PHONE, "sms" to P.SEND_SMS, "files" to P.READ_EXTERNAL_STORAGE)
-        /** Khi máy đang khoá chỉ hỏi đáp và điều khiển TV; việc khác phải mở khoá. */
+        /** Các lệnh giao diện được phép khi máy đang khoá; mở khoá hay không là do từng việc trong Talk quyết định. */
         private val WHEN_LOCKED = setOf("state", "start", "enough", "stop", "ask", "confirm")
         private val LINKS = setOf("https://aistudio.google.com/apikey", "https://console.groq.com/keys")
     }

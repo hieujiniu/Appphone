@@ -5,6 +5,7 @@ import android.app.SearchManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,7 +13,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.ContactsContract.CommonDataKinds.Phone as Tel
+import android.provider.ContactsContract.Data
+import android.provider.ContactsContract.RawContacts
 import android.provider.MediaStore
+import android.telecom.TelecomManager
 import android.telephony.SmsManager
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
@@ -34,7 +38,7 @@ fun match(said: String, name: String): Int {
     } + exact
 }
 
-class Contact(val name: String, val number: String)
+class Contact(val name: String, val number: String, val id: Long = 0)
 
 /** Những việc Kiwi làm trên chính điện thoại. */
 class Phone(private val a: Activity) {
@@ -45,11 +49,15 @@ class Phone(private val a: Activity) {
         if (digits.length >= 3 && said.none { it.isLetter() }) return Contact(digits, digits)
         if (!can(android.Manifest.permission.READ_CONTACTS)) return null
         val all = ArrayList<Contact>()
-        a.contentResolver.query(Tel.CONTENT_URI, arrayOf(Tel.DISPLAY_NAME, Tel.NUMBER), null, null, "${Tel.IS_SUPER_PRIMARY} DESC")?.use { while (it.moveToNext()) all += Contact(it.getString(0) ?: "", it.getString(1) ?: "") }
+        a.contentResolver.query(Tel.CONTENT_URI, arrayOf(Tel.DISPLAY_NAME, Tel.NUMBER, Tel.CONTACT_ID), null, null, "${Tel.IS_SUPER_PRIMARY} DESC")?.use { while (it.moveToNext()) all += Contact(it.getString(0) ?: "", it.getString(1) ?: "", it.getLong(2)) }
         return all.filter { it.number.isNotBlank() }.maxByOrNull { match(said, it.name) }?.takeIf { match(said, it.name) > 0 }
     }
 
-    fun call(number: String) = go(Intent(if (can(android.Manifest.permission.CALL_PHONE)) Intent.ACTION_CALL else Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
+    /** placeCall chứ không mở màn hình gọi, vì máy đang khoá thì không mở được màn hình của app khác. */
+    fun call(number: String) {
+        val tel = Uri.fromParts("tel", number, null)
+        if (can(android.Manifest.permission.CALL_PHONE)) a.getSystemService(TelecomManager::class.java).placeCall(tel, null) else go(Intent(Intent.ACTION_DIAL, tel))
+    }
 
     /** true = đã gửi luôn, false = mở sẵn tin nhắn để người dùng bấm gửi. */
     fun sms(number: String, text: String): Boolean {
@@ -64,8 +72,19 @@ class Phone(private val a: Activity) {
 
     /** Zalo không cho app khác gửi thay: mở đúng khung chat, chép sẵn lời nhắn để dán. */
     fun zalo(number: String, text: String) {
-        a.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Kiwi", text))
-        go(Intent(Intent.ACTION_VIEW, Uri.parse("https://zalo.me/" + number.filter { it.isDigit() })))
+        if (text.isNotEmpty()) a.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Kiwi", text))
+        val chat = Intent(Intent.ACTION_VIEW, Uri.parse("https://zalo.me/" + number.filter { it.isDigit() }))
+        try { go(Intent(chat).setPackage(ZALO)) } catch (_: ActivityNotFoundException) { go(chat) }
+    }
+
+    /** Dòng "Gọi điện Zalo" mà Zalo tự thêm vào danh bạ máy: mở dòng đó là Zalo gọi luôn. null = người này chưa có dòng đó. */
+    fun zaloCall(c: Contact): Intent? {
+        if (c.id == 0L) return null
+        a.contentResolver.query(Data.CONTENT_URI, arrayOf(Data._ID, Data.MIMETYPE, Data.DATA2, Data.DATA3), "${Data.CONTACT_ID}=? AND (${RawContacts.ACCOUNT_TYPE} LIKE '%zalo%' OR ${Data.MIMETYPE} LIKE '%zalo%')", arrayOf("${c.id}"), null)?.use {
+            while (it.moveToNext()) if (voiceRow(it.getString(1), it.getString(2), it.getString(3)))
+                return Intent(Intent.ACTION_VIEW).setDataAndType(ContentUris.withAppendedId(Data.CONTENT_URI, it.getLong(0)), it.getString(1)).setPackage(ZALO)
+        }
+        return null
     }
 
     fun app(said: String): Pair<String, Intent>? {
@@ -105,6 +124,9 @@ class Phone(private val a: Activity) {
 
     companion object {
         val READABLE = setOf("txt", "docx")
+        private const val ZALO = "com.zing.zalo"
+        /** Zalo không công bố tên các loại dòng, nên dò theo chữ: phải là gọi, không phải gọi video hay nhắn tin. */
+        fun voiceRow(vararg t: String?) = plain(t.joinToString(" ")).let { Regex("call|voice|voip|\\bgoi\\b").containsMatchIn(it) && "video" !in it }
         private const val MAPS = "com.google.android.apps.maps"
 
         fun source(path: String) = when { path.contains("/zalo", true) -> "Zalo"; path.contains("/download", true) -> "Tải về"; path.contains("drive", true) -> "Drive"; else -> "Trong máy" }

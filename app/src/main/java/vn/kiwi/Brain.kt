@@ -87,7 +87,11 @@ object Brain {
         }
 
         val call = Regex("^goi( dien)?( thoai)?( cho)? ").find(s)
-        if (call != null && !tv) return Act("call", mapOf("name" to q.from(call.value.trim().split(" ").size)))
+        if (call != null && !tv) {
+            val name = q.from(call.value.trim().split(" ").size)
+            if (!has("zalo")) return Act("call", mapOf("name" to name))
+            return Act("zalo_call", mapOf("name" to name.replace(Regex("(?i)^zalo( cho)? | ?(qua|trên|bằng)? ?zalo$"), "").trim()))
+        }
 
         val sms = Regex("^(nhan|gui|soan)( tin)?( nhan)?( (zalo|sms))?( cho)? (.+?) (la|rang|noi|noi rang|noi dung|voi noi dung) (.+)$").find(s)
         if (sms != null && has("nhan|tin")) {
@@ -151,6 +155,7 @@ web {"q"} khi cần tin mới, thời tiết, giá cả, lịch thi đấu, thô
 call {"name"} gọi điện
 sms {"name","text"} nhắn tin SMS
 zalo {"name","text"} nhắn Zalo
+zalo_call {"name"} gọi điện bằng Zalo
 open {"name"} mở ứng dụng trên điện thoại
 map {"q","go","mode"} mở Google Maps ở đúng địa điểm q (tên hoặc địa chỉ đầy đủ), go là "1" khi muốn chỉ đường tới đó, mode là "l" xe máy, "w" đi bộ hoặc ""
 youtube {"q","where"} tìm YouTube, where là "tv" hoặc "phone"

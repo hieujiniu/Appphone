@@ -128,7 +128,7 @@ ${S.order.split(',').map((a, n) => `<div style="display:flex;flex-direction:colu
 ${voices()}
 <section><h2>Nghe và nói</h2><div class="rows">
 <div><span class="grow"><b>Gọi bằng nút bên hông</b><small>${S.assistant ? 'Đang bật, giữ nút 1 giây' : 'Chưa bật'}</small></span>${btn('assistant', S.assistant ? 'Xem' : 'Bật', S.assistant ? '' : 'gold')}</div>
-<div><span class="grow"><b>Dùng khi khoá màn hình</b><small>Hỏi đáp, điều khiển TV, chụp ảnh chạy ngay. Mở ứng dụng, gọi, nhắn thì nhìn vào máy hoặc chạm vân tay</small></span>${sw('flip lock', S.lock === '1', 'Dùng khi khoá màn hình')}</div>
+<div><span class="grow"><b>Dùng khi khoá màn hình</b><small>Hỏi đáp, gọi điện, nhắn SMS, điều khiển TV, chụp ảnh chạy ngay, ai cầm máy cũng dùng được. Zalo và ứng dụng khác thì nhìn vào máy hoặc chạm vân tay</small></span>${sw('flip lock', S.lock === '1', 'Dùng khi khoá màn hình')}</div>
 <div><span class="grow"><b>Hỏi lại cho chắc</b><small>Trước khi gọi điện và nhắn tin</small></span>${sw('flip confirm', S.confirm === '1', 'Hỏi lại cho chắc')}</div>
 <label><span>Tốc độ nói</span><input type="range" min="0.7" max="1.5" step="0.1" value="${esc(S.rate)}" data-set="rate" aria-label="Tốc độ nói"></label></div></section>
 <section><h2>Tìm YouTube ngay trên điện thoại</h2><p class="mute">Không bắt buộc. ${S.has_youtube ? 'Đã có mã YouTube.' : 'Cần mã YouTube Data API của Google.'}</p>${key('youtube')}</section>
@@ -148,7 +148,7 @@ ${seg('guide', [['phone', 'Điện thoại'], ['tv', 'TV']], 'Chọn máy')}
       li(S.has_gemini, 'Mã Gemini miễn phí', 'Bấm Lấy mã, đăng nhập Google, tạo mã rồi chép và dán vào đây. Gói miễn phí của Google có thể dùng câu hỏi để cải thiện sản phẩm, nên đừng nói chuyện riêng tư quá.', key('gemini')),
       li(S.has_groq, 'Mã Groq dự phòng', 'Dùng khi Gemini hết lượt trong ngày. Có thể làm sau.', key('groq')),
       li(S.perms.contacts, 'Danh bạ', 'Để gọi và nhắn theo tên.', btn('perm contacts', 'Cho phép', 'gold')),
-      li(S.perms.call, 'Gọi điện', 'Để Kiwi bấm gọi luôn. Không cho thì Kiwi chỉ mở sẵn số.', btn('perm call', 'Cho phép', 'gold')),
+      li(S.perms.call, 'Gọi điện', 'Để Kiwi bấm gọi luôn. Không cho thì Kiwi chỉ mở sẵn số. Muốn gọi bằng Zalo thì cho Zalo quyền Danh bạ: người nào trong danh bạ máy có dòng “Gọi điện Zalo” là Kiwi gọi thẳng được.', btn('perm call', 'Cho phép', 'gold')),
       li(S.perms.sms, 'Tin nhắn SMS', 'Để Kiwi gửi tin luôn. Không cho thì Kiwi chỉ soạn sẵn. Nếu máy báo cài đặt bị hạn chế: giữ biểu tượng Kiwi, vào Thông tin ứng dụng, bấm dấu ba chấm, chọn Cho phép cài đặt bị hạn chế.', btn('perm sms', 'Cho phép', 'gold')),
       li(S.perms.files, 'Xem file trong máy', 'Để tìm PDF, Word, Excel đã tải từ Zalo.', btn('perm files', 'Cho phép', 'gold')),
     ].join('') : [

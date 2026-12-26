@@ -109,7 +109,7 @@ class Talk(private val a: KiwiActivity) {
         ear.stop()
         val r = pending ?: return
         pending = null
-        say(if (ok) Reply("$open, ${who.me} làm liền ạ", then = r.then) else Reply("$open, ${who.me} không làm nữa ạ"))
+        say(if (ok) Reply("$open, ${who.me} làm liền ạ", free = r.free, then = r.then) else Reply("$open, ${who.me} không làm nữa ạ"))
     }
 
     private fun reply(text: String): Reply {
@@ -138,8 +138,8 @@ class Talk(private val a: KiwiActivity) {
         }
     }
 
-    /** Hỏi lại trước khi gọi hay nhắn, nếu Cài đặt đang bật. */
-    private fun sure(question: String, now: String, f: () -> Unit) = if (p.on("confirm")) Reply(question, true, then = f) else Reply(now, then = f)
+    /** Hỏi lại trước khi gọi hay nhắn, nếu Cài đặt đang bật. Có quyền [perm] thì làm được cả khi máy đang khoá; null là việc phải mở khoá. */
+    private fun sure(question: String, now: String, perm: String?, f: () -> Unit) = p.on("confirm").let { Reply(if (it) question else now, it, perm != null && a.phone.can(perm), f) }
 
     private fun perform(act: Act): Reply? {
         val x = { k: String -> act.args[k]?.trim() ?: "" }
@@ -147,15 +147,17 @@ class Talk(private val a: KiwiActivity) {
         return when (act.kind) {
             "time" -> Reply("$open, bây giờ là ${SimpleDateFormat("H 'giờ' m 'phút'", Locale.ROOT).format(Date())} ạ.")
             "date" -> Reply("$open, hôm nay là ${SimpleDateFormat("EEEE, 'ngày' d 'tháng' M 'năm' yyyy", Locale("vi", "VN")).format(Date()).lowercase()} ạ.")
-            "call", "sms", "zalo" -> {
+            "call", "sms", "zalo", "zalo_call" -> {
                 val zalo = act.kind == "zalo"; val body = x("text")
                 if (!a.phone.can(android.Manifest.permission.READ_CONTACTS) && name.any { it.isLetter() }) { a.runOnUiThread { a.askPerm("contacts") }; return Reply("$open, ${who.you} cho ${who.me} xem danh bạ trước đã ạ.") }
                 val c = a.phone.contact(name) ?: return Reply("$open, ${who.me} không thấy ai tên $name trong danh bạ ạ.")
                 when {
-                    act.kind == "call" -> sure("$open, ${who.me} gọi cho ${c.name}, đúng không ${who.you}?", "$open, ${who.me} gọi cho ${c.name} ạ", { a.phone.call(c.number) })
+                    act.kind == "call" -> sure("$open, ${who.me} gọi cho ${c.name}, đúng không ${who.you}?", "$open, ${who.me} gọi cho ${c.name} ạ", android.Manifest.permission.CALL_PHONE, { a.phone.call(c.number) })
+                    act.kind == "zalo_call" -> a.phone.zaloCall(c)?.let { i -> sure("$open, ${who.me} gọi Zalo cho ${c.name}, đúng không ${who.you}?", "$open, ${who.me} gọi Zalo cho ${c.name} ạ", null) { try { a.phone.go(i) } catch (_: android.content.ActivityNotFoundException) { a.phone.zalo(c.number, "") } } }
+                        ?: Reply("$open, ${who.me} mở Zalo của ${c.name}, ${who.you} bấm hình điện thoại giúp ${who.me} ạ.") { a.phone.zalo(c.number, "") }
                     body.isEmpty() -> Reply("$open, ${who.you} muốn nhắn ${c.name} nội dung gì ạ? Nói: nhắn ${c.name} là, rồi tới nội dung.")
                     zalo -> Reply("$open, ${who.me} mở Zalo của ${c.name} và chép sẵn lời nhắn, ${who.you} dán rồi bấm gửi giúp ${who.me} ạ.", then = { a.phone.zalo(c.number, body) })
-                    else -> sure("$open, ${who.me} nhắn cho ${c.name}: $body. Gửi nha ${who.you}?", "$open, ${who.me} nhắn cho ${c.name} ạ", { if (a.phone.sms(c.number, body)) a.runOnUiThread { say(Reply("$open, ${who.me} gửi tin cho ${c.name} rồi ạ.")) } })
+                    else -> sure("$open, ${who.me} nhắn cho ${c.name}: $body. Gửi nha ${who.you}?", "$open, ${who.me} nhắn cho ${c.name} ạ", android.Manifest.permission.SEND_SMS, { if (a.phone.sms(c.number, body)) a.runOnUiThread { say(Reply("$open, ${who.me} gửi tin cho ${c.name} rồi ạ.")) } })
                 }
             }
             // Máy ảnh là ứng dụng duy nhất Android cho mở ngay trên màn hình khoá.
