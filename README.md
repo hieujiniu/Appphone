@@ -16,7 +16,11 @@ Một file cài `cai-dat/Kiwi.apk` dùng chung cho cả điện thoại và TV A
 
 ## Nói mà Kiwi không nghe
 
-Bấm nút bên hông hoặc nút mic trước, đợi màn hình hiện **đang nghe** rồi nói. Kiwi không tự bật khi gọi tên. Vẫn không nghe thì vào Cài đặt của điện thoại > Ứng dụng, cho **Kiwi** và ứng dụng **Google** quyền Micro.
+Bấm nút bên hông hoặc nút mic trước, đợi màn hình hiện **đang nghe** rồi nói, nói xong ngừng một giây hoặc bấm **Xong**. Kiwi không tự bật khi gọi tên.
+
+Có mã Gemini hoặc Groq thì Kiwi tự thu câu nói rồi gửi lên đó để chép ra chữ, không cần ứng dụng Google. Tắt mục **Tự nghe bằng AI** trong Cài đặt của Kiwi thì quay về máy nghe của Google, lúc đó ứng dụng **Google** cũng phải có quyền Micro.
+
+Kiwi báo điện thoại đang chặn micro thì vào Cài đặt của điện thoại > Ứng dụng > Kiwi > Quyền > Micro, và kéo thanh trên cùng xuống xem nút **Truy cập micro** có đang tắt không.
 
 ## TV Samsung (đời 2016 trở lên)
 

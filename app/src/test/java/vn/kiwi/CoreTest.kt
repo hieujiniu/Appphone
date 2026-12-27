@@ -244,16 +244,66 @@ class CoreTest {
         for (n in listOf("com.google.android.tts", "com.google.android.googlequicksearchbox")) android.content.ComponentName(n, "$n.Nghe").let { pm.addServiceIfNotPresent(it); pm.addIntentFilterForService(it, android.content.IntentFilter(android.speech.RecognitionService.SERVICE_INTERFACE)) }
         assertEquals(listOf("com.google.android.googlequicksearchbox", "com.google.android.tts"), recognizersOf(app).map { it.packageName })
         val got = ArrayList<String>(); val ear = Ear(app, {}, {})
-        fun listen() = ear.listen({ got += "nghe $it" }, { got += "lỗi $it" })
+        fun listen() = ear.listen({ got += "nghe $it" }, { got += "lỗi ${(it as Ear.Bad).code}" })
         listen(); later(1); val a = mic(); a.second.triggerOnError(android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY); later(400); val b = mic(); assertNotSame(a.first, b.first)
         later(5400); val c = mic(); assertNotSame(b.first, c.first); c.second.triggerOnReadyForSpeech(android.os.Bundle()); later(15_000)
         c.second.triggerOnResults(android.os.Bundle().apply { putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("mở zalo")) }); later(30_000); assertEquals(listOf("nghe mở zalo"), got)
         got.clear(); listen(); repeat(3) { later(1); mic().second.triggerOnError(android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY); later(400) }; assertEquals(listOf("lỗi 8"), got)
         got.clear(); listen(); later(1); val d = mic(); d.second.triggerOnError(android.speech.SpeechRecognizer.ERROR_NO_MATCH); later(1); assertEquals(listOf("nghe null"), got)
+        got.clear(); listen(); later(1); mic().second.let { m -> m.triggerOnPartialResults(android.os.Bundle().apply { putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("mở zalo")) }); m.triggerOnResults(android.os.Bundle()) }; later(1); assertEquals("kết quả cuối rỗng thì lấy chữ đã nghe ra lúc đang nói", listOf("nghe mở zalo"), got)
         got.clear(); listen(); later(1); val e = mic(); ear.stop(); runCatching { e.second.triggerOnError(android.speech.SpeechRecognizer.ERROR_CLIENT) }; later(30_000); assertSame(e.first, mic().first); assertTrue(got.isEmpty())
     }
 
     /** TV Samsung giả ở 127.0.0.77, đúng ba cổng thật: tìm ra, xin phép, nhớ mã, bấm phím, mở YouTube, tắt một lần chứ không bật ngược. */
+    /** Độ to từng khung 30 ms: nói bình thường cách máy vài gang tay chỉ chừng 80 tới 450. */
+    @Test fun bietLucNoiXong() {
+        fun ends(vararg parts: Pair<Int, (Int) -> Double>): Pair<Double, Boolean> { val e = Endpoint(); var n = 0; for ((len, f) in parts) for (i in 0 until len) { n++; if (e.add(f(i))) return n * 0.03 to e.spoke }; return 99.0 to e.spoke }
+        val calm = { i: Int -> 4.0 + i % 3 }; val talk = { i: Int -> if (i % 9 < 6) 90.0 + i % 5 * 60 else 12.0 }; val tv = { i: Int -> if (i % 7 < 5) 15.0 + i % 4 * 6 else 6.0 }
+        val (a, ok) = ends(40 to calm, 60 to talk, 400 to calm); assertTrue("$a", ok && a in 3.9..4.4) // nói 1,8 giây rồi im
+        val (b, ok2) = ends(20 to talk, 400 to calm); assertTrue("$b", ok2 && b < 2.2) // nói ngay lúc mic vừa mở
+        val (c, ok3) = ends(40 to calm, 40 to talk, 25 to calm, 40 to talk, 400 to calm); assertTrue("$c", ok3 && c > 5.2) // ngừng lấy hơi 0,75 giây thì chưa xong
+        val (d, ok4) = ends(900 to calm); assertTrue("$d", !ok4 && d in 7.9..8.3) // không ai nói
+        val (e, ok5) = ends(40 to tv, 50 to { i: Int -> talk(i) * 2 }, 900 to tv); assertTrue("$e", ok5 && e < 5.0) // TV đang mở phía xa
+        val (f, ok6) = ends(900 to { i: Int -> 300.0 + i % 9 * 10 }); assertTrue("$f", !ok6 && f < 8.3) // quạt ù đều
+    }
+
+    /** Kiwi tự thu rồi nhờ AI: nghe ra câu, micro bị chặn, AI lỗi thì lần sau nhờ máy nghe của Google. */
+    @Test fun taiTuNghe() {
+        val app = RuntimeEnvironment.getApplication(); val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()); val keys = Keys("a", "", "", "", listOf("gemini"))
+        var sound = { n: Long -> 0 }; var n = 0L
+        org.robolectric.shadows.ShadowAudioRecord.setSourceProvider { object : org.robolectric.shadows.ShadowAudioRecord.AudioRecordSource { override fun readInShortArray(d: ShortArray, o: Int, s: Int, block: Boolean): Int { for (i in 0 until s) d[o + i] = sound(n++).toShort(); return s } } }
+        var sent: ByteArray? = null; var fail = false; val got = ArrayList<String>()
+        val ear = Ear(app, {}, {}, { keys }, { got += "đang chép" }) { w, _ -> sent = w; if (fail) throw Brain.Http(429, "") else "mở Zalo" }
+        fun hear(): String { got.clear(); n = 0; ear.listen({ got += "$it" }, { got += if (it is Ear.Bad) "lỗi ${it.code}" else it.javaClass.simpleName }); val t = System.currentTimeMillis(); while (got.none { it != "đang chép" } && System.currentTimeMillis() - t < 9000) { Thread.sleep(5); main.idle() }; return got.joinToString() }
+        val talk = { i: Long -> val s = i / 16000.0; if (s in 0.6..2.0 && i / 480 % 9 < 6) (400 * Math.sin(i * 0.2)).toInt() else (i % 7 - 3).toInt() }
+        sound = talk; assertEquals("đang chép, mở Zalo", hear())
+        val w = java.nio.ByteBuffer.wrap(sent!!).order(java.nio.ByteOrder.LITTLE_ENDIAN); assertEquals(16_000, w.getInt(24)); assertEquals(sent!!.size - 44, w.getInt(40)); assertTrue("${sent!!.size}", sent!!.size in 90_000..115_000)
+        assertTrue("nói nhỏ phải được khuếch lên", (22 until sent!!.size / 2).maxOf { w.getShort(it * 2).toInt() } in 10_000..20_000)
+        sound = { 0 }; assertEquals("lỗi 3", hear()); sound = { (it % 7 - 3).toInt() }; assertEquals("null", hear())
+        sound = { (200 * Math.sin(it * 0.2)).toInt() }; assertEquals("ồn đều không tách được tiếng nói thì vẫn để AI nghe thử", "đang chép, mở Zalo", hear())
+        sound = talk; fail = true; assertEquals("đang chép, Http", hear()); assertEquals("không có máy nghe Google thì vẫn tự nghe", "đang chép, Http", hear())
+        val pm = org.robolectric.Shadows.shadowOf(app.packageManager); android.content.ComponentName("com.google.android.googlequicksearchbox", "g.Nghe").let { pm.addServiceIfNotPresent(it); pm.addIntentFilterForService(it, android.content.IntentFilter(android.speech.RecognitionService.SERVICE_INTERFACE)) }
+        fun google(f: (org.robolectric.shadows.ShadowSpeechRecognizer) -> Unit): String { got.clear(); ear.listen({ got += "$it" }, {}); main.idleFor(java.time.Duration.ofMillis(1)); f(org.robolectric.shadow.api.Shadow.extract(org.robolectric.shadows.ShadowSpeechRecognizer.getLatestSpeechRecognizer())); main.idleFor(java.time.Duration.ofMillis(1)); return got.joinToString() }
+        assertEquals("AI vừa lỗi thì nhờ Google", "gọi Lan", google { it.triggerOnResults(android.os.Bundle().apply { putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("gọi Lan")) }) })
+        assertEquals("null", google { it.triggerOnError(android.speech.SpeechRecognizer.ERROR_NO_MATCH) }); fail = false; assertEquals("Google cũng không nghe ra thì tự nghe lại", "đang chép, mở Zalo", hear())
+        sound = { (it % 7 - 3).toInt() }; got.clear(); ear.listen({ got += "$it" }, {}); ear.stop(); Thread.sleep(200); main.idle(); assertEquals("đã bấm Thôi", "", got.joinToString())
+    }
+
+    @Test fun chepLoiNoi() {
+        val got = java.util.Collections.synchronizedList(ArrayList<String>()); var reply = ""
+        val srv = MiniHttp(0) { r -> got += r.path + " " + String(r.body, Charsets.ISO_8859_1); if (reply.isEmpty()) Res(429) else Res(200, body = reply.toByteArray()) }
+        srv.use { val base = "http://127.0.0.1:${srv.port}"; val wav = Mouth.wav(byteArrayOf(1, 2), 16_000); val both = Keys("g", "q", "gemini-thu", "", listOf("gemini", "groq"))
+            fun ask(r: String, k: Keys = both): String? { got.clear(); reply = r; return Brain.hear(wav, k, base, base) }
+            fun gemini(t: String) = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"$t\"}]}}]}"
+            assertEquals("Mở Zalo.", ask(gemini("Mở Zalo.\\n"))); assertTrue(got.single().startsWith("/v1beta/models/gemini-thu:generateContent"))
+            assertEquals(java.util.Base64.getEncoder().encodeToString(wav), JSONObject(got.single().substringAfter(" ")).getJSONArray("contents").getJSONObject(0).getJSONArray("parts").getJSONObject(1).getJSONObject("inlineData").getString("data"))
+            assertNull(ask(gemini("-"))); assertNull(ask("{\"candidates\":[{\"finishReason\":\"STOP\"}]}"))
+            // Gemini trả lời kiểu lạ thì sang Groq
+            assertEquals("Gọi cho Lan", ask("{\"segments\":[{\"text\":\" Gọi cho Lan\",\"no_speech_prob\":0.01},{\"text\":\" Hãy đăng ký kênh\",\"no_speech_prob\":0.9}]}")); assertEquals(2, got.size)
+            assertTrue(got[1].startsWith("/openai/v1/audio/transcriptions --kiwi") && "whisper-large-v3-turbo" in got[1] && String(wav, Charsets.ISO_8859_1) in got[1])
+            assertEquals(429, assertThrows(Brain.Http::class.java) { ask("") }.code); assertThrows(Brain.NoKey::class.java) { ask("{}", Keys("", "", "", "", listOf("gemini"))) } }
+    }
+
     @Test fun tvSamsung() {
         val at = java.net.InetAddress.getByName("127.0.0.77"); val got = java.util.Collections.synchronizedList(ArrayList<String>()); var power = "on"; var answer = "ms.channel.connect"
         fun http(port: Int, reply: (String, String) -> Pair<Int, String>) { val s = java.net.ServerSocket(port, 50, at); thread(isDaemon = true) { while (true) s.accept().use { c -> runCatching {

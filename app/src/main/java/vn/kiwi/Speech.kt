@@ -201,35 +201,59 @@ class Mouth(private val c: Context, private val p: Prefs, private val base: Stri
     fun close() { turn.incrementAndGet(); live?.close(); tts.shutdown() }
 
     companion object {
-        fun wav(pcm: ByteArray): ByteArray = ByteBuffer.allocate(44 + pcm.size).order(ByteOrder.LITTLE_ENDIAN).put("RIFF".toByteArray()).putInt(36 + pcm.size).put("WAVEfmt ".toByteArray())
-            .putInt(16).putShort(1).putShort(1).putInt(24_000).putInt(48_000).putShort(2).putShort(16).put("data".toByteArray()).putInt(pcm.size).put(pcm).array()
+        fun wav(pcm: ByteArray, rate: Int = 24_000): ByteArray = ByteBuffer.allocate(44 + pcm.size).order(ByteOrder.LITTLE_ENDIAN).put("RIFF".toByteArray()).putInt(36 + pcm.size).put("WAVEfmt ".toByteArray())
+            .putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(pcm.size).put(pcm).array()
     }
 }
 
-/** Tai của Kiwi. Chỉ gọi từ luồng giao diện. */
-class Ear(private val c: Context, private val partial: (String) -> Unit, private val level: (Float) -> Unit) {
+/**
+ * Tai của Kiwi. Có mã AI ([keys] khác null) thì tự thu rồi nhờ AI chép ra chữ, vì máy nghe của ứng dụng Google có máy trả về rỗng;
+ * không thì nhờ máy nghe của Google. [think] báo đã thu xong, đang chép. Chỉ gọi từ luồng giao diện.
+ */
+class Ear(private val c: Context, private val partial: (String) -> Unit, private val level: (Float) -> Unit, private val keys: () -> Keys? = { null }, private val think: () -> Unit = {}, private val ai: (ByteArray, Keys) -> String? = { w, k -> Brain.hear(w, k) }) {
+    /** [code] là mã lỗi của SpeechRecognizer. */
+    class Bad(val code: Int) : Exception()
+
     private val main = Handler(Looper.getMainLooper())
     private var r: SpeechRecognizer? = null
-    private var turn = 0 // mỗi lần mở mic một số, để tin báo muộn của lần trước không động vào lần này
+    @Volatile private var done = false
+    private var tired = 0L // AI vừa lỗi thì tới lúc này nhờ máy nghe của Google
+    @Volatile private var turn = 0 // mỗi lần mở mic một số, để tin báo muộn của lần trước không động vào lần này
 
-    /** Trả câu nghe được; null = không nghe ra. Máy nghe bận hay hỏng thì thử cái kế, rồi lại cái đầu; hết cách mới báo mã lỗi qua [fail]. */
-    fun listen(heard: (String?) -> Unit, fail: (Int) -> Unit) {
-        val all = recognizersOf(c)
-        if (all.isEmpty()) { stop(); fail(SpeechRecognizer.ERROR_CLIENT) } else listen(all + all[0], heard, fail)
+    /** Trả câu nghe được; null = không nghe ra. Máy nghe bận hay hỏng thì thử cái kế, rồi lại cái đầu; hết cách mới báo lỗi qua [fail]. */
+    fun listen(heard: (String?) -> Unit, fail: (Exception) -> Unit) {
+        val all = recognizersOf(c); val k = keys()
+        if (k != null && (all.isEmpty() || System.currentTimeMillis() > tired)) own(k, heard, fail)
+        else if (all.isEmpty()) { stop(); fail(Bad(SpeechRecognizer.ERROR_CLIENT)) } else listen(all + all[0], { if (it == null) tired = 0; heard(it) }, { tired = 0; fail(it) }) // máy nghe Google cũng không được thì lần sau lại tự nghe
     }
 
-    private fun listen(left: List<ComponentName>, heard: (String?) -> Unit, fail: (Int) -> Unit) {
+    private fun own(k: Keys, heard: (String?) -> Unit, fail: (Exception) -> Unit) {
+        stop()
+        val me = turn; done = false
+        Thread {
+            var wav: ByteArray? = null
+            val r = try {
+                wav = Hear.take({ me == turn }, { done }, level)
+                val text = wav?.let { main.post { if (me == turn) think() }; ai(it, k) }
+                Runnable { heard(text) }
+            } catch (e: Exception) { Runnable { if (wav != null) tired = System.currentTimeMillis() + 300_000; fail(e) } }
+            main.post { if (me == turn) { stop(); r.run() } }
+        }.start()
+    }
+
+    private fun listen(left: List<ComponentName>, heard: (String?) -> Unit, fail: (Exception) -> Unit) {
         stop()
         val me = turn
-        fun next(e: Int) { if (me != turn) return; stop(); if (left.size > 1) main.postDelayed({ listen(left.drop(1), heard, fail) }, 300) else fail(e) }
+        fun next(e: Int) { if (me != turn) return; stop(); if (left.size > 1) main.postDelayed({ listen(left.drop(1), heard, fail) }, 300) else fail(Bad(e)) }
         /** Máy nghe im luôn, không nghe mà cũng không báo lỗi. */
         fun alive(ms: Long) { if (me != turn) return; main.removeCallbacksAndMessages(null); main.postDelayed({ next(SpeechRecognizer.ERROR_CLIENT) }, ms) }
         alive(5000)
+        var part: String? = null // có máy nghe ra chữ lúc đang nói mà tới kết quả cuối lại rỗng
         r = SpeechRecognizer.createSpeechRecognizer(c, left[0]).apply {
             setRecognitionListener(object : RecognitionListener {
                 private fun best(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }
-                override fun onResults(b: Bundle?) { if (me == turn) { stop(); heard(best(b)) } }
-                override fun onPartialResults(b: Bundle?) { alive(20_000); best(b)?.let(partial) }
+                override fun onResults(b: Bundle?) { if (me == turn) { stop(); heard(best(b) ?: part) } }
+                override fun onPartialResults(b: Bundle?) { alive(20_000); best(b)?.let { part = it; partial(it) } }
                 override fun onError(e: Int) { if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) onResults(null) else next(e) }
                 override fun onRmsChanged(v: Float) = level(v)
                 override fun onReadyForSpeech(b: Bundle?) = alive(20_000)
@@ -244,6 +268,6 @@ class Ear(private val c: Context, private val partial: (String) -> Unit, private
     }
 
     /** Bấm "Xong": ngừng thu nhưng vẫn chờ kết quả. */
-    fun enough() { r?.stopListening() }
+    fun enough() { done = true; r?.stopListening() }
     fun stop() { turn++; main.removeCallbacksAndMessages(null); r?.destroy(); r = null }
 }

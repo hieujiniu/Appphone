@@ -51,7 +51,8 @@ class Talk(private val a: KiwiActivity) {
     private val who get() = p.persona
     private val open get() = who.open
 
-    val ear = Ear(a, { emit("listen", heard = it) }, { v -> a.emit("level", JSONObject().put("v", v.toDouble())) })
+    val ear = Ear(a, { emit("listen", heard = it) }, { v -> a.emit("level", JSONObject().put("v", v.toDouble())) },
+        { p.keys.takeIf { p.on("hear") && (it.gemini + it.groq).isNotEmpty() } }, { emit("think", heard = "") })
 
     private fun emit(phase: String, heard: String? = null, say: String? = null, ask: Boolean = false) =
         a.emit("talk", JSONObject().put("phase", phase).putOpt("heard", heard).putOpt("say", say).put("ask", ask))
@@ -84,10 +85,11 @@ class Talk(private val a: KiwiActivity) {
             if (t != null) { missed = 0; handle(t) }
             else if (missed++ == 0) say(Reply("$open ${who.me} chưa nghe rõ, ${who.you} nói lại giúp ${who.me} nha", ask = pending != null), true)
             else emit("idle")
-        }, { code -> emit("idle", say = "$open, " + when (code) {
+        }, { e -> emit("idle", say = if (e !is Ear.Bad) sorry(e) else "$open, " + when (e.code) {
+            SpeechRecognizer.ERROR_AUDIO -> "điện thoại đang chặn micro. ${who.you.replaceFirstChar { it.uppercase() }} bật lại quyền Micro, tắt ứng dụng đang dùng micro rồi bấm nói lại giúp ${who.me} ạ."
             SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER -> "mạng đang yếu nên ${who.me} chưa nghe được ạ."
             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "ứng dụng Google cần quyền micro thì ${who.me} mới nghe được ạ."
-            else -> if (recognizerOf(a) == null) "máy chưa có ứng dụng Google để nghe, ${who.you} cài hoặc bật lại giúp ${who.me} ạ." else "máy nghe của Google đang lỗi (mã $code), ${who.you} bấm nói lại giúp ${who.me} ạ."
+            else -> if (recognizerOf(a) == null) "máy chưa có ứng dụng Google để nghe, ${who.you} cài hoặc bật lại giúp ${who.me} ạ." else "máy nghe của Google đang lỗi (mã ${e.code}), ${who.you} bấm nói lại giúp ${who.me} ạ."
         }) })
     }
 

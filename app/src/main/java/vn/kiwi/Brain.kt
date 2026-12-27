@@ -219,8 +219,34 @@ $ACTIONS"""
         if (web) body.put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
         else body.put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
         val r = post("https://generativelanguage.googleapis.com/v1beta/models/${k.geminiModel}:generateContent", mapOf("x-goog-api-key" to k.gemini), body)
-        val parts = r.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts")
-        return (0 until parts.length()).map { parts.getJSONObject(it) }.filter { !it.optBoolean("thought") }.joinToString("") { it.optString("text") }
+        return said(r.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts"))
+    }
+    private fun said(parts: JSONArray) = (0 until parts.length()).map { parts.getJSONObject(it) }.filter { !it.optBoolean("thought") }.joinToString("") { it.optString("text") }
+
+    /** Nhờ AI chép lời nói trong file WAV ra chữ, theo thứ tự AI trong Cài đặt; null = không có lời nào. */
+    fun hear(wav: ByteArray, keys: Keys, google: String = "https://generativelanguage.googleapis.com", groq: String = "https://api.groq.com"): String? {
+        var last: Exception = NoKey()
+        for (ai in keys.order) try {
+            val t = when (ai) {
+                "gemini" -> if (keys.gemini.isEmpty()) continue else {
+                    val parts = JSONArray().put(JSONObject().put("text", "Chép lại đúng nguyên văn lời nói tiếng Việt trong đoạn ghi âm, đủ dấu. Người nói đang nói với trợ lý tên Kiwi. Chỉ trả về lời chép, không trả lời, không giải thích. Không có lời nói thì chỉ trả về dấu -"))
+                        .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "audio/wav").put("data", java.util.Base64.getEncoder().encodeToString(wav))))
+                    val r = post("$google/v1beta/models/${keys.geminiModel}:generateContent", mapOf("x-goog-api-key" to keys.gemini), JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts))))
+                    said(r.getJSONArray("candidates").getJSONObject(0).optJSONObject("content")?.optJSONArray("parts") ?: JSONArray())
+                }
+                "groq" -> if (keys.groq.isEmpty()) continue else {
+                    val cut = "kiwi${System.nanoTime()}"
+                    val form = mapOf("model" to "whisper-large-v3-turbo", "language" to "vi", "temperature" to "0", "response_format" to "verbose_json").map { (k, v) -> "--$cut\r\nContent-Disposition: form-data; name=\"$k\"\r\n\r\n$v\r\n" }.joinToString("") +
+                        "--$cut\r\nContent-Disposition: form-data; name=\"file\"; filename=\"noi.wav\"\r\nContent-Type: audio/wav\r\n\r\n"
+                    val s = send("$groq/openai/v1/audio/transcriptions", mapOf("Authorization" to "Bearer ${keys.groq}"), "multipart/form-data; boundary=$cut" to form.toByteArray() + wav + "\r\n--$cut--\r\n".toByteArray()).getJSONArray("segments")
+                    // Whisper gặp đoạn im thì hay bịa ra câu, nhưng tự biết là đoạn đó không có tiếng người.
+                    (0 until s.length()).map { s.getJSONObject(it) }.filter { it.optDouble("no_speech_prob", 0.0) < 0.6 }.joinToString("") { it.getString("text") }
+                }
+                else -> continue
+            }
+            return tidy(t).takeIf { x -> x.any { it.isLetterOrDigit() } }
+        } catch (e: Exception) { last = e }
+        throw last
     }
 
     private fun groq(sys: String, hist: List<Pair<String, String>>, text: String, k: Keys, web: Boolean): String {
@@ -236,12 +262,15 @@ $ACTIONS"""
 
     class Http(val code: Int, msg: String) : Exception(msg)
 
-    fun post(url: String, headers: Map<String, String>, body: JSONObject?): JSONObject {
+    fun post(url: String, headers: Map<String, String>, body: JSONObject?) = send(url, headers, body?.let { "application/json" to it.toString().toByteArray() })
+
+    /** [body] là kiểu nội dung và nội dung; null thì chỉ hỏi (GET). */
+    private fun send(url: String, headers: Map<String, String>, body: Pair<String, ByteArray>?): JSONObject {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 8000; c.readTimeout = 25000
             headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
-            if (body != null) { c.doOutput = true; c.setRequestProperty("Content-Type", "application/json"); c.outputStream.use { it.write(body.toString().toByteArray()) } }
+            if (body != null) { c.doOutput = true; c.setRequestProperty("Content-Type", body.first); c.outputStream.use { it.write(body.second) } }
             if (c.responseCode !in 200..299) throw Http(c.responseCode, c.errorStream?.use { String(it.readBytes()).take(300) } ?: "")
             return JSONObject(c.inputStream.use { String(it.readBytes()) })
         } finally { c.disconnect() }

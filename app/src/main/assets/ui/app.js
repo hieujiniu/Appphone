@@ -131,6 +131,7 @@ ${voices()}
 <div><span class="grow"><b>Gọi bằng nút bên hông</b><small>${S.assistant ? 'Đang bật, giữ nút 1 giây' : 'Chưa bật'}</small></span>${btn('assistant', S.assistant ? 'Xem' : 'Bật', S.assistant ? '' : 'gold')}</div>
 <div><span class="grow"><b>Dùng khi khoá màn hình</b><small>Hỏi đáp, gọi điện, nhắn SMS, điều khiển TV, chụp ảnh chạy ngay, ai cầm máy cũng dùng được. Zalo và ứng dụng khác thì nhìn vào máy hoặc chạm vân tay</small></span>${sw('flip lock', S.lock === '1', 'Dùng khi khoá màn hình')}</div>
 <div><span class="grow"><b>Hỏi lại cho chắc</b><small>Trước khi gọi điện và nhắn tin</small></span>${sw('flip confirm', S.confirm === '1', 'Hỏi lại cho chắc')}</div>
+<div><span class="grow"><b>Tự nghe bằng AI</b><small>${S.has_gemini || S.has_groq ? 'Câu nói được gửi lên Gemini hoặc Groq để chép ra chữ. Tắt thì dùng máy nghe của ứng dụng Google' : 'Cần mã Gemini hoặc Groq'}</small></span>${sw('flip hear', S.hear === '1', 'Tự nghe bằng AI')}</div>
 <label><span>Tốc độ nói</span><input type="range" min="0.7" max="1.5" step="0.1" value="${esc(S.rate)}" data-set="rate" aria-label="Tốc độ nói"></label></div></section>
 <section><h2>Tìm YouTube ngay trên điện thoại</h2><p class="mute">Không bắt buộc. ${S.has_youtube ? 'Đã có mã YouTube.' : 'Cần mã YouTube Data API của Google.'}</p>${key('youtube')}</section>
 ${btn('go huongdan', 'Hướng dẫn cài điện thoại và TV', 'big')}
