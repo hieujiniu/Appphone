@@ -51,8 +51,8 @@ class Talk(private val a: KiwiActivity) {
     private val who get() = p.persona
     private val open get() = who.open
 
-    val ear = Ear(a, { emit("listen", heard = it) }, { v -> a.emit("level", JSONObject().put("v", v.toDouble())) },
-        { p.keys.takeIf { p.on("hear") && (it.gemini + it.groq).isNotEmpty() } }, { emit("think", heard = "") })
+    val ear = Ear(a, { emit("listen", heard = it, ask = pending != null) }, { v -> a.emit("level", JSONObject().put("v", v.toDouble())) },
+        { p.keys.takeIf { p.on("hear") && (it.gemini + it.groq).isNotEmpty() } }, { emit("think") })
 
     private fun emit(phase: String, heard: String? = null, say: String? = null, ask: Boolean = false) =
         a.emit("talk", JSONObject().put("phase", phase).putOpt("heard", heard).putOpt("say", say).put("ask", ask))
@@ -205,7 +205,6 @@ class Talk(private val a: KiwiActivity) {
         val onTv = where == "tv" || where != "phone" && a.tv.paired
         val what = if (q.isEmpty()) "YouTube" else "$q trên YouTube"
         if (!onTv) return Reply("$open, ${who.me} mở $what ạ", then = { a.phone.youtube(q) })
-        if (!a.youtubeOnTv(q)) return Reply("$open, ${who.me} mở YouTube trên TV rồi, " + if (a.prefs.get("youtube").isEmpty()) "còn muốn ra đúng bài thì ${who.you} thêm mã YouTube trong Cài đặt giúp ${who.me} ạ." else "nhưng ${who.me} chưa tìm ra bài đó ạ.")
-        return Reply("$open, ${who.me} mở $what trên TV rồi ạ.")
+        return Reply("$open, ${who.me} mở ${if (q.isEmpty()) "YouTube" else "danh sách $q"} trên TV ạ.", free = true) { a.youtubeOnTv(q) } // TV mở YouTube mất vài giây nên trả lời trước
     }
 }

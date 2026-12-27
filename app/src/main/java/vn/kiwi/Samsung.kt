@@ -23,7 +23,8 @@ import kotlin.concurrent.thread
 
 /** Chiếc điều khiển. Chưa có [token] thì TV hiện bảng hỏi, và hàm tạo đợi tới khi người nhà chọn Cho phép, lâu nhất [wait] mili giây. */
 class Samsung(host: String, token: String, wait: Int = 8000) : Closeable {
-    class Info(val id: String, val name: String, val model: String, val host: String, val mac: String, val on: Boolean)
+    /** [frame] = TV khung tranh; [tells] = TV có báo đang bật hay tắt. */
+    class Info(val id: String, val name: String, val model: String, val host: String, val mac: String, val on: Boolean, val frame: Boolean, val tells: Boolean)
 
     private val ws: Ws
     private var last = System.currentTimeMillis()
@@ -53,12 +54,20 @@ class Samsung(host: String, token: String, wait: Int = 8000) : Closeable {
         thread(isDaemon = true, name = "samsung") { runCatching { while (true) ws.next() }; close() } // trả lời ping và biết khi TV ngắt
     }
 
-    fun key(code: Int) {
-        val k = KEYS[code] ?: throw Tv.Off("TV Samsung không có phím này")
+    private fun send(cmd: String, type: String, more: JSONObject = JSONObject()) {
         if (ws.closed) throw IOException("TV đã ngắt")
-        ws.send(JSONObject().put("method", "ms.remote.control").put("params", JSONObject().put("Cmd", "Click").put("DataOfCmd", "KEY_$k").put("Option", "false").put("TypeOfRemote", "SendRemoteKey")))
+        ws.send(JSONObject().put("method", "ms.remote.control").put("params", more.put("Cmd", cmd).put("TypeOfRemote", type)))
         last = System.currentTimeMillis()
     }
+
+    fun key(code: Int, cmd: String = "Click") = send(cmd, "SendRemoteKey", JSONObject().put("DataOfCmd", "KEY_" + (KEYS[code] ?: throw Tv.Off("TV Samsung không có phím này"))).put("Option", "false"))
+
+    /** Giữ nút nguồn chừng bốn giây. TV tắt giữa chừng thì kết nối đứt, không phải lỗi: gửi lại là TV bật lên. */
+    fun hold() { key(AtvRemote.POWER, "Press"); runCatching { repeat(39) { Thread.sleep(100); key(AtvRemote.POWER, "Press") }; key(AtvRemote.POWER, "Release") } }
+
+    /** Rê con trỏ thêm một đoạn, tính bằng điểm ảnh. Chỉ thấy ở chỗ TV cho dùng chuột, và TV không báo lại là có hay không. */
+    fun move(x: Int, y: Int) = send("Move", "ProcessMouseDevice", JSONObject().put("Position", JSONObject().put("x", x).put("y", y).put("Time", "0")))
+    fun click() = send("LeftClick", "ProcessMouseDevice")
 
     override fun close() = ws.close()
 
@@ -66,7 +75,7 @@ class Samsung(host: String, token: String, wait: Int = 8000) : Closeable {
         private const val WAITED = "Chưa thấy ai bấm Cho phép trên TV. Bấm lại tên TV rồi chọn Cho phép trên màn hình TV"
         /** Số phím của Android sang tên phím của Samsung. */
         private val KEYS = mapOf(3 to "HOME", 4 to "RETURN", 19 to "UP", 20 to "DOWN", 21 to "LEFT", 22 to "RIGHT", 23 to "ENTER", 24 to "VOLUP", 25 to "VOLDOWN",
-            AtvRemote.POWER to "POWER", 164 to "MUTE", 166 to "CHUP", 167 to "CHDOWN", 178 to "SOURCE")
+            AtvRemote.POWER to "POWER", 164 to "MUTE", 166 to "CHUP", 167 to "CHDOWN", 178 to "SOURCE") + (0..9).associate { 7 + it to "$it" }
 
         /** null = địa chỉ này không phải TV Samsung, hoặc TV đang tắt hẳn. */
         fun info(host: String, ms: Int = 3000): Info? = runCatching {
@@ -74,7 +83,7 @@ class Samsung(host: String, token: String, wait: Int = 8000) : Closeable {
             c.connectTimeout = ms; c.readTimeout = 3000
             val d = try { JSONObject(c.inputStream.use { String(it.readBytes()) }).getJSONObject("device") } finally { c.disconnect() }
             // shortcut: TV đời cũ không báo PowerState thì coi như đang bật; tắt rồi mà vẫn trả lời thì "tắt TV" sẽ bật ngược, lúc đó xét thêm cổng 9197.
-            Info(d.optString("id"), d.optString("name").ifEmpty { "TV Samsung" }, d.optString("modelName"), host, d.optString("wifiMac"), d.optString("PowerState", "on") == "on")
+            Info(d.optString("id"), d.optString("name").ifEmpty { "TV Samsung" }, d.optString("modelName"), host, d.optString("wifiMac"), d.optString("PowerState", "on") == "on", d.optString("FrameTVSupport") == "true", d.has("PowerState"))
         }.getOrNull()
 
         /**
@@ -87,14 +96,55 @@ class Samsung(host: String, token: String, wait: Int = 8000) : Closeable {
             try { return pool.invokeAll((1..254).map { n -> Callable { info("$net.$n", 1500) } }, 7, TimeUnit.SECONDS).mapNotNull { runCatching { it.get() }.getOrNull() } } finally { pool.shutdownNow() }
         }
 
-        /** Mở video trên YouTube của TV, [id] rỗng thì chỉ mở YouTube. */
-        fun youtube(host: String, id: String) {
+        /**
+         * Mở YouTube trên TV, [what] rỗng thì chỉ mở YouTube. Phải mở trọn màn hình như bấm từ trang chủ TV trước,
+         * vì gửi thẳng bài sang lúc YouTube chưa mở thì TV cho nó vào bảng Multi View.
+         */
+        fun youtube(host: String, what: String) { if (!openYoutube(host) || what.isNotEmpty()) dial(host, what) }
+
+        /** [anew] = đóng rồi mở lại để chắc chắn đang ở trang đầu. false = TV không cho mở kiểu này. */
+        fun openYoutube(host: String, anew: Boolean = false, settle: Long = 3000): Boolean {
+            fun ask(how: String) = runCatching {
+                val c = URL("http://$host:8001/api/v2/applications/111299001912").openConnection() as HttpURLConnection
+                try { c.requestMethod = how; c.connectTimeout = 3000; c.readTimeout = 5000; if (how == "POST") { c.doOutput = true; c.outputStream.close() }; c.inputStream.use { String(it.readBytes()) } } finally { c.disconnect() }
+            }.getOrNull()
+            fun shown() = ask("GET")?.let { runCatching { JSONObject(it).optBoolean("visible") }.getOrNull() }
+            if (anew) { ask("DELETE"); Thread.sleep(1500) }
+            val was = shown()
+            if (ask("POST") == null) return false
+            if (was != true) { for (n in 1..20) { Thread.sleep(500); if (shown() != false) break }; Thread.sleep(settle) } // YouTube hiện ra rồi còn phải tải trang đầu
+            return true
+        }
+
+        /** Mở YouTube ở trang kết quả của [q]. shortcut: đây là cách trợ lý giọng nói của TV LG mở YouTube, chưa có ai xác nhận trên Samsung; không ăn thì dùng [typing]. */
+        fun searchLink(q: String) = "inApp=true&vs=9&va=search&launch=voice&launch=search&vq=" + URLEncoder.encode(q, "UTF-8")
+
+        /**
+         * Các phím để gõ [q] rồi bấm Tìm trên bàn phím của YouTube, vì YouTube tự vẽ bàn phím nên không gửi chữ sang được.
+         * Bàn phím bảy cột a tới z, hàng cuối là Cách, Xoá, Tìm. Người dùng Apps2Samsung đã đo trên TV Samsung 2024: bấm Lên sáu lần rồi Xuống một lần
+         * là luôn về chữ a, và từ hàng nào bấm Xuống tới hàng cuối cũng rơi vào phím Cách.
+         */
+        fun typing(q: String): List<Int> {
+            val home = List(6) { 19 } + 20; val keys = ArrayList(home + List(4) { 20 } + 22 + 23 + home); var row = 0; var col = 0
+            for (ch in plain(q).replace(Regex("[^a-z0-9]+"), " ").trim().take(40)) when (ch) {
+                in '0'..'9' -> keys += 7 + (ch - '0') // phím số của điều khiển gõ thẳng được
+                ' ' -> { keys += List(4 - row) { 20 } + 23 + home; row = 0; col = 0 }
+                else -> {
+                    val r = (ch - 'a') / 7; val c = (ch - 'a') % 7
+                    keys += List(maxOf(r - row, row - r)) { if (r > row) 20 else 19 } + List(maxOf(c - col, col - c)) { if (c > col) 22 else 21 } + 23
+                    row = r; col = c
+                }
+            }
+            return keys + List(4 - row) { 20 } + 22 + 22 + 23
+        }
+
+        private fun dial(host: String, what: String) {
             val c = URL("http://$host:8080/ws/apps/YouTube").openConnection() as HttpURLConnection
             try {
                 c.requestMethod = "POST"; c.connectTimeout = 3000; c.readTimeout = 8000; c.doOutput = true
                 c.setRequestProperty("Content-Type", "text/plain; charset=utf-8")
                 c.setRequestProperty("Origin", "https://www.youtube.com") // thiếu dòng này thì TV từ chối
-                c.outputStream.use { it.write((if (id.isEmpty()) "" else "v=$id").toByteArray()) }
+                c.outputStream.use { it.write(what.toByteArray()) }
                 if (c.responseCode !in 200..201) throw Tv.Off("TV chưa mở được YouTube (${c.responseCode})")
             } catch (e: Tv.Off) { throw e } catch (_: IOException) { throw Tv.Off("Không gọi được YouTube trên TV") } finally { c.disconnect() }
         }

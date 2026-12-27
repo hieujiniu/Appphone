@@ -16,7 +16,7 @@ Một file cài `cai-dat/Kiwi.apk` dùng chung cho cả điện thoại và TV A
 
 ## Nói mà Kiwi không nghe
 
-Bấm nút bên hông hoặc nút mic trước, đợi màn hình hiện **đang nghe** rồi nói, nói xong ngừng một giây hoặc bấm **Xong**. Kiwi không tự bật khi gọi tên.
+Bấm nút bên hông hoặc nút mic trước, đợi màn hình hiện **đang nghe** rồi nói, nói xong ngừng chừng một giây hoặc bấm **Xong**. Kiwi không tự bật khi gọi tên.
 
 Có mã Gemini hoặc Groq thì Kiwi tự thu câu nói rồi gửi lên đó để chép ra chữ, không cần ứng dụng Google. Tắt mục **Tự nghe bằng AI** trong Cài đặt của Kiwi thì quay về máy nghe của Google, lúc đó ứng dụng **Google** cũng phải có quyền Micro.
 
@@ -30,7 +30,11 @@ Không cài gì trên TV, và cũng không cài được: TV Samsung không ch�
 2. Trên điện thoại: **TV > Tìm TV**, bấm tên TV.
 3. TV hiện bảng hỏi thì dùng điều khiển của TV chọn **Cho phép**.
 
-Làm được: tăng giảm tiếng, chuyển kênh, các phím điều khiển, tắt TV, mở YouTube. Mở đúng bài trên YouTube thì cần mã YouTube trong **Cài đặt**. Muốn bật TV từ điện thoại thì trên TV bật **Bật nguồn bằng di động** (Power On with Mobile).
+Trang **TV** có ba kiểu điều khiển: **Nút bấm**, **Vuốt** (vuốt để di chuyển, chạm để chọn, dùng được mọi nơi) và **Chuột** (rê ngón tay, hoặc giữ nút rồi rê điện thoại). Samsung chỉ cho chuột hiện ở trình duyệt web và vài ứng dụng.
+
+Tìm bài: nói "mở Lạc Trôi trên TV" hoặc gõ trong **Tìm YouTube**, TV mở danh sách bài. TV chỉ mở YouTube mà không ra danh sách thì bật **Gõ hộ trên TV** ở trang đó. YouTube hiện trong khung Multi View thì trên TV tắt **Autorun Multi View Casting** (Cài đặt, Cài đặt chung và Quyền riêng tư, Tùy chọn màn hình bắt đầu).
+
+Tắt TV bằng giọng nói, bằng nút **Tắt hẳn TV** hay bằng hẹn giờ đều là tắt hẳn. TV khung tranh (The Frame) thì Kiwi giữ nút nguồn chừng bốn giây, để TV không dừng ở màn hình tranh. Muốn bật TV từ điện thoại thì trên TV bật **Bật nguồn bằng di động** (Power On with Mobile).
 
 **Hẹn giờ hiện hình rồi tắt TV:** vào **Hẹn giờ**, chọn hình, bấm **Chiếu thử**. Lần đầu TV có thể hỏi, dùng điều khiển của TV chọn **Cho phép**. Hình hiện, giọng nói lặp lại, hết giờ TV tự tắt là xong, sau đó đặt giờ.
 

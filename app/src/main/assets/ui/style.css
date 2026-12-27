@@ -85,6 +85,9 @@ nav .mic{justify-self:center;width:62px;height:62px;border-radius:50%;background
 .dial .ok{inset:33%;width:auto;height:auto;font-size:19px;color:var(--on)}
 .keys{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
 .keys .btn{flex-direction:column;gap:5px;min-height:74px;padding:0 4px;font-size:13.5px}
+[data-touch]{touch-action:none}
+.touch{height:264px;border-radius:30px;border:1px solid var(--line);background:radial-gradient(circle,#2A2110,#110E07);display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:var(--mute);font-size:15px}
+.touch:active{border-color:var(--gold)}
 /* hẹn giờ */
 .screen{padding:7px 7px 12px;border-radius:14px;background:linear-gradient(#352C19,#0E0C07);box-shadow:0 0 0 1px var(--line),0 20px 40px -18px rgba(201,155,58,.4)}
 .screen>div{position:relative;aspect-ratio:16/9;border-radius:8px;overflow:hidden;background:radial-gradient(circle at 50% 30%,#8A6520,#4A3510 60%,#1C1508);display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:600;color:#FFF6D0}

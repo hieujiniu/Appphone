@@ -25,13 +25,18 @@ let S = { perms: {}, items: [], you: 'ba tí', me: 'con', open: 'Dạ', who: 'M�
 let page = 'home', seq = 0, toastTimer;
 const waits = {};
 // Những gì đang chọn trên từng trang, không cần nhớ sau khi tắt app.
-const V = { guide: 'phone', where: '', q: '', files: null, yq: '', vids: null, voice: 'tts', mode: 'clock', time: '21:30', daily: true, min: 45, secs: 10, text: '', tvs: null, code: false, share: '', rec: false, busy: '', hint: '', more: null, talk: { phase: 'idle' }, last: '' };
+const V = { guide: 'phone', where: '', q: '', files: null, yq: '', vids: null, voice: 'tts', mode: 'clock', time: '21:30', daily: true, min: 45, secs: 10, text: '', tvs: null, code: false, share: '', rec: false, ctl: 'dial', busy: '', hint: '', more: null, talk: { phase: 'idle' }, last: '' };
 
 const native = (method, args = {}) => new Promise((ok, no) => { waits[++seq] = [ok, no]; KiwiNative.call(seq, method, JSON.stringify(args)); });
 window.kiwiReply = (id, r) => { const w = waits[id]; delete waits[id]; if (w) 'err' in r ? w[1](new Error(r.err)) : w[0](r.ok); };
 window.kiwiBack = () => { if (page === 'home') return false; go('home'); return true; };
 window.kiwiEvent = async (e, d) => {
-  if (e === 'talk') { V.talk = { ...V.talk, ...d, say: d.say ?? (d.phase === 'think' ? '' : V.talk.say), heard: d.heard ?? V.talk.heard }; if (page === 'nghe') draw(); }
+  if (e === 'talk') {
+    const live = d.phase === 'listen' && V.talk.phase === 'listen' && !!d.ask === !!V.talk.ask && !d.say && page === 'nghe' && $('.nghe.listen .heard');
+    V.talk = { ...V.talk, ...d, say: d.say ?? (d.phase === 'think' ? '' : V.talk.say), heard: d.heard ?? V.talk.heard };
+    // Chữ ra liên tục lúc đang nói: chỉ thay dòng chữ, vẽ lại cả trang thì nút "Xong" bấm hụt.
+    if (live) live.textContent = V.talk.heard; else if (page === 'nghe') draw();
+  }
   if (e === 'level') $('.ring')?.style.setProperty('--v', Math.max(0, Math.min(1, (d.v + 2) / 12)));
   if (e === 'again') go('nghe');
   if (e === 'toast') toast(d.t);
@@ -87,18 +92,23 @@ ${V.where === 'drive' ? `<p class="mute">Drive nằm trên mạng nên ${esc(S.m
 
   youtube: () => `<div class="pad" style="gap:18px">${head('Tìm YouTube')}
 <form data-form="youtube" style="display:flex;gap:10px"><input class="field" name="q" aria-label="Tìm trên YouTube" placeholder="Nhạc bolero chọn lọc" value="${esc(V.yq)}" autocomplete="off"><button class="ibtn" style="width:52px;height:52px" aria-label="Tìm">${ic('search')}</button></form>
-${V.vids ? `<div class="rows">${V.vids.map((v, n) => `<div style="align-items:flex-start"><img class="thumb" alt="" src="img/yt/${esc(v.id)}"><span class="grow"><b>${esc(v.title)}</b><small>${esc(v.by)}</small><button class="btn" style="min-height:42px;padding:0 14px;margin-top:8px" data-do="video ${n}">${ic('tv', 19)}Phát trên TV</button></span></div>`).join('') || '<p>Không thấy video nào.</p>'}</div>`
-    : `<p class="mute">${S.tvName ? S.samsung && !S.has_youtube ? `TV Samsung cần mã YouTube trong Cài đặt thì ${esc(S.me)} mới mở đúng bài. Chưa có mã thì ${esc(S.me)} chỉ mở được YouTube trên TV.` : `Gõ tên bài rồi bấm tìm, ${esc(S.me)} mở kết quả trên TV.` : 'Nối TV trước để mở YouTube trên TV.'} ${S.has_youtube || S.samsung ? '' : 'Muốn chọn video ngay trên điện thoại thì thêm mã YouTube trong Cài đặt.'}</p>`}
+${V.vids ? `${S.tvName ? btn('list', V.busy || 'Hiện danh sách này trên TV', 'gold big', V.busy ? '' : 'tv') : ''}<div class="rows">${V.vids.map((v, n) => `<div style="align-items:flex-start"><img class="thumb" alt="" src="img/yt/${esc(v.id)}"><span class="grow"><b>${esc(v.title)}</b><small>${esc(v.by)}</small><button class="btn" style="min-height:42px;padding:0 14px;margin-top:8px" data-do="video ${n}">${ic('tv', 19)}Phát trên TV</button></span></div>`).join('') || '<p>Không thấy video nào.</p>'}</div>`
+    : `<p class="mute">${S.tvName ? `Gõ tên bài rồi bấm tìm, ${esc(S.me)} mở ${S.has_youtube ? 'danh sách ở đây, bấm thêm một nút là hiện lên TV' : 'danh sách bài trên TV'}.` : 'Nối TV trước để mở YouTube trên TV.'} ${S.has_youtube ? '' : 'Muốn chọn video ngay trên điện thoại thì thêm mã YouTube trong Cài đặt.'}</p>`}
+${S.samsung ? `<div class="rows"><div><span class="grow"><b>Gõ hộ trên TV</b><small>Bật khi TV mở YouTube mà không ra danh sách bài. Kiwi vào ô tìm của YouTube gõ từng chữ, chừng nửa phút, lúc đó đừng bấm điều khiển</small></span>${sw('flip ytType', S.ytType === '1', 'Gõ hộ trên TV')}</div></div>
+<button class="note" data-do="go huongdan samsung"><span class="grow"><b>YouTube hiện trong khung nhỏ?</b><small>Tắt Multi View tự chạy trên TV, bấm xem cách tắt</small></span>${ic('right')}</button>` : ''}
 ${S.tvName ? '' : btn('go tv', 'Nối TV', 'gold big', 'tv')}</div>`,
 
   tv: () => S.tvName ? `<div class="pad">${head('Điều khiển TV', esc(S.tvName))}
 ${S.tvLinked || S.samsung ? '' : `<button class="note" data-do="go huongdan tv"><span class="grow"><b>Chưa có Kiwi trên TV</b><small>Cần cài để hẹn giờ và hiện hình ${esc(S.who)}</small></span>${ic('right')}</button>`}
-<div class="pad3">
+${seg('ctl', [['dial', 'Nút bấm'], ['swipe', 'Vuốt'], ...(S.samsung ? [['mouse', 'Chuột']] : [])], 'Kiểu điều khiển')}
+${V.ctl !== 'dial' ? `<div class="touch" data-touch="${V.ctl}"><p>${V.ctl === 'mouse' ? 'Rê ngón tay để đưa chuột, chạm để bấm' : 'Vuốt để di chuyển, chạm để chọn'}</p></div>
+${V.ctl === 'mouse' ? `<button class="btn gold big" data-touch="air">${ic('tv', 21)}Giữ nút này rồi rê điện thoại</button><p class="mute">Samsung chỉ cho chuột hiện ở trình duyệt web và vài ứng dụng trên TV. Trang chủ, YouTube, Netflix không hiện chuột thì dùng Vuốt.</p>` : ''}` : `<div class="pad3">
 <div class="rock"><button data-do="key 24" aria-label="Tăng tiếng">${ic('plus')}</button>Tiếng<button data-do="key 25" aria-label="Giảm tiếng">${ic('minus')}</button></div>
 <div class="dial"><button style="top:0;left:33%" data-do="key 19" aria-label="Lên">${ic('up', 28)}</button><button style="bottom:0;left:33%" data-do="key 20" aria-label="Xuống">${ic('down', 28)}</button><button style="left:0;top:33%" data-do="key 21" aria-label="Trái">${ic('left', 28)}</button><button style="right:0;top:33%" data-do="key 22" aria-label="Phải">${ic('right', 28)}</button><button class="ok gold" data-do="key 23">OK</button></div>
-<div class="rock"><button data-do="key 166" aria-label="Kênh lên">${ic('up')}</button>Kênh<button data-do="key 167" aria-label="Kênh xuống">${ic('down')}</button></div></div>
-<div class="keys">${[['4', 'back', 'Quay lại'], ['3', 'home', 'Home'], ['164', 'mute', 'Tắt tiếng'], ['26', 'power', 'Nguồn']].map(([k, i, l]) => btn('key ' + k, l, '', i)).join('')}</div>
+<div class="rock"><button data-do="key 166" aria-label="Kênh lên">${ic('up')}</button>Kênh<button data-do="key 167" aria-label="Kênh xuống">${ic('down')}</button></div></div>`}
+<div class="keys">${[['4', 'back', 'Quay lại'], ['3', 'home', 'Home'], ['164', 'mute', 'Tắt tiếng'], ['26', 'power', 'Nguồn'], ...(V.ctl === 'dial' ? [] : [['25', 'minus', 'Giảm tiếng'], ['24', 'plus', 'Tăng tiếng'], ['167', 'down', 'Kênh xuống'], ['166', 'up', 'Kênh lên']])].map(([k, i, l]) => btn('key ' + k, l, '', i)).join('')}</div>
 <div class="two">${btn('go youtube', 'YouTube', '', 'play')}${btn('key 178', 'Nguồn vào', '', 'input')}</div>
+${btn('off', V.busy || 'Tắt hẳn TV', '', V.busy ? '' : 'power')}
 ${btn('go nghe mở nhạc bolero trên TV', 'Nói để điều khiển TV', 'gold big', 'mic')}
 <button class="mute" style="min-height:44px" data-do="forget">Ngắt kết nối TV này</button></div>`
     : `<div class="pad">${head('Kết nối TV', 'Điện thoại và TV cùng một Wi-Fi, TV đang bật')}
@@ -159,7 +169,8 @@ ${seg('guide', [['phone', 'Điện thoại'], ['samsung', 'TV Samsung'], ['tv', 
       li(S.samsung, 'TV không hiện bảng hỏi', 'Trên TV vào Cài đặt, tìm Quản lý thiết bị ngoài (External Device Manager), Quản lý kết nối thiết bị (Device Connection Manager), mở phần thông báo truy cập và cho phép Kiwi. Rồi bấm lại tên TV.'),
       li(false, `Hẹn giờ hiện hình ${esc(S.who)}`, `Vào Hẹn giờ, chọn hình rồi bấm Chiếu thử. Lần đầu TV có thể hỏi, dùng điều khiển của TV chọn Cho phép. Hình hiện, giọng nói lặp lại, hết giờ TV tự tắt là xong, sau đó đặt giờ. Điện thoại giữ giờ cho TV, nên tới giờ điện thoại phải còn pin, ở nhà và chung Wi-Fi với TV; máy đang khoá vẫn chạy. Để máy không tự cho Kiwi ngủ: Cài đặt của điện thoại, Ứng dụng, Kiwi, Pin, chọn Không hạn chế (Unrestricted).`, btn('go hengio', 'Mở Hẹn giờ')),
       li(false, 'Bật TV từ điện thoại', 'Trên TV vào Cài đặt, phần Mạng, mục Cài đặt chuyên gia, bật Bật nguồn bằng di động (Power On with Mobile). Không bật mục này thì Kiwi chỉ tắt được TV.'),
-      li(S.has_youtube, 'Mở đúng bài trên YouTube', 'Cần mã YouTube trong Cài đặt. Chưa có mã thì Kiwi chỉ mở được YouTube trên TV.', btn('go caidat', 'Mở Cài đặt')),
+      li(false, 'YouTube mở trọn màn hình', 'Nếu YouTube hiện trong khung Multi View: trên TV vào Cài đặt, Tất cả cài đặt, Cài đặt chung và Quyền riêng tư, Tùy chọn màn hình bắt đầu (Start Screen Option), tắt Tự động chạy Truyền Multi View (Autorun Multi View Casting). Có đời TV để mục này trong phần Kết nối.'),
+      li(false, 'Tìm bài trên YouTube', 'Nói “mở Lạc Trôi trên TV”, hoặc gõ tên bài trong trang Tìm YouTube, TV hiện danh sách bài để chọn. TV chỉ mở YouTube mà không ra danh sách thì bật Gõ hộ trên TV ở trang đó.', btn('go youtube', 'Mở Tìm YouTube')),
     ].join('') : [
       li(S.tvLinked, 'Gửi Kiwi sang TV', 'Dành cho TV Android như Xiaomi, Sony, TCL. Điện thoại và TV dùng chung Wi-Fi. Bấm nút dưới và để điện thoại ở trang này.', V.share ? `<div class="url">${esc(V.share.replace('http://', ''))}</div>${btn('share 0', 'Tắt chia sẻ')}` : btn('share 1', V.busy || 'Bật chia sẻ file cài', 'gold')),
       li(S.tvLinked, 'Tải trên TV', 'Trên TV mở trình duyệt, ví dụ Cốc Cốc, gõ đúng địa chỉ ở bước 1 rồi bấm Tải Kiwi.'),
@@ -214,7 +225,7 @@ const DO = {
   hush: () => native('stop'), enough: () => native('enough'), yes: () => native('confirm', { yes: true }), no: () => native('confirm', { yes: false }),
   perm: (p) => native('perm', { p }), assistant: () => native('assistant'), voices: () => native('voices'),
   get: (k) => native('web', { url: { gemini: 'https://aistudio.google.com/apikey', groq: 'https://console.groq.com/keys' }[k] }),
-  key: (code) => native('tvKey', { code: +code }),
+  key: (code) => native('tvKey', { code: +code }), off: () => busy('Đang tắt…', async () => { toast(await native('tvOff') ? 'TV đã tắt' : 'TV đang tắt sẵn rồi'); }),
   find: () => { V.code = false; return busy('Đang tìm…', async () => { V.tvs = await native('tvFind'); }); },
   pair: (n) => busy(V.tvs[n].samsung ? 'Chọn Cho phép trên TV…' : 'Đang gọi TV…', async () => { const s = await native('tvPair', V.tvs[n]); if (s.samsung) { S = s; V.tvs = null; toast('Đã nối TV Samsung'); } else V.code = true; }),
   forget: async () => { S = await native('tvForget'); V.tvs = null; draw(); },
@@ -235,6 +246,7 @@ const DO = {
   open: (n) => native('fileOpen', { path: V.files[n].path }), read: (n) => native('fileRead', { path: V.files[n].path }),
   drive: () => native('drive', { q: V.q }),
   video: async (n) => { await native('ytTv', { id: V.vids[n].id }); toast('Đang mở trên TV'); },
+  list: () => busy('Đang mở…', async () => { await native('ytTv', { q: V.yq }); toast('Đang mở trên TV'); }),
   voice: async (v) => { await set('voice', v); draw(); await native('voiceTry'); },
   local: async (v = '') => { await set('local', v); await DO.voice(''); },
   more: () => busy('Đang tìm…', async () => { V.more = (await native('voiceFind')).filter((v) => !VOICES.some(([k]) => k === v.id)); if (!V.more.length) toast('Google chưa có thêm giọng nữ Việt'); }),
@@ -250,7 +262,7 @@ const FORM = {
     if (!V.yq) return;
     if (S.has_youtube) return busy('Đang tìm…', async () => { V.vids = await native('youtube', { q: V.yq }); });
     if (!S.tvName) return go('tv');
-    return busy('Đang mở…', async () => { toast(await native('ytTv', { q: V.yq }) === false ? 'Chỉ mở được YouTube. Thêm mã YouTube để ra đúng bài' : 'Đang mở trên TV'); });
+    return DO.list();
   },
   code: (f) => { const code = f.c.value.trim(); return busy('Đang kết nối…', async () => { try { S = await native('tvCode', { code }); V.tvs = null; toast(S.tvLinked ? 'Đã nối TV và Kiwi TV' : 'Đã nối TV'); } finally { V.code = false; } }); },
   key: async (f) => { const v = f.v.value.trim(); if (!v) return; await set(f.dataset.k, v); toast('Đã lưu mã'); draw(); },
@@ -266,6 +278,37 @@ document.addEventListener('click', (e) => {
   if (!el) return;
   const [name, a, ...rest] = el.dataset.do.split(' ');
   Promise.resolve().then(() => name === 'go' ? go(a, rest.join(' ')) : DO[name](a, ...rest)).catch(fail);
+});
+
+// ---- Bảng rê: Vuốt thành phím mũi tên, Chuột thành đường đi của con trỏ, giữ nút thì điện thoại thành chuột bay.
+let drag = null, line = Promise.resolve();
+const press = (code) => { line = line.then(() => native('tvKey', { code })).catch(fail); }; // xếp hàng để phím tới TV đúng thứ tự
+const mouse = { x: 0, y: 0, busy: false, async flush() {
+  if (this.busy) return;
+  this.busy = true;
+  // Đợi TV nhận xong mới gửi đoạn kế, phần rê thêm trong lúc đợi thì gộp lại.
+  try { for (let x, y; (x = Math.trunc(this.x)) | (y = Math.trunc(this.y));) { this.x -= x; this.y -= y; await native('tvMove', { x, y }); } } catch (e) { this.x = this.y = 0; drag = null; fail(e); } finally { this.busy = false; }
+} };
+document.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('[data-touch]');
+  if (!el || drag) return;
+  el.setPointerCapture(e.pointerId);
+  drag = { id: e.pointerId, how: el.dataset.touch, x: e.clientX, y: e.clientY, far: 0 };
+  if (drag.how === 'air') native('air', { on: true }).catch(fail);
+});
+document.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== drag?.id || drag.how === 'air') return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (drag.how === 'mouse') { drag.far += Math.hypot(dx, dy); mouse.x += dx * 3; mouse.y += dy * 3; if (drag.far > 10) mouse.flush(); } // bảng rê hẹp hơn màn hình TV nên nhân ba
+  else if (Math.max(Math.abs(dx), Math.abs(dy)) < 44) { drag.far = Math.max(drag.far, Math.hypot(dx, dy)); return; }
+  else { drag.far = 99; press(Math.abs(dx) > Math.abs(dy) ? dx > 0 ? 22 : 21 : dy > 0 ? 20 : 19); }
+  drag.x = e.clientX; drag.y = e.clientY;
+});
+for (const end of ['pointerup', 'pointercancel']) document.addEventListener(end, (e) => {
+  if (e.pointerId !== drag?.id) return;
+  const { how, far } = drag; drag = null;
+  if (how === 'air') native('air', { on: false }).catch(fail);
+  else if (end === 'pointerup' && far <= 10) { mouse.x = mouse.y = 0; how === 'mouse' ? native('tvClick').catch(fail) : press(23); }
 });
 document.addEventListener('submit', (e) => { e.preventDefault(); const f = e.target; document.activeElement?.blur(); Promise.resolve().then(() => FORM[f.dataset.form](f)).catch(fail); });
 document.addEventListener('input', (e) => { const k = e.target.dataset.v; if (k) { V[k] = e.target.value; if (k === 'text') $('#line').textContent = V.text || S.remind; } });

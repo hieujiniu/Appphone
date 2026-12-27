@@ -259,9 +259,9 @@ class CoreTest {
     @Test fun bietLucNoiXong() {
         fun ends(vararg parts: Pair<Int, (Int) -> Double>): Pair<Double, Boolean> { val e = Endpoint(); var n = 0; for ((len, f) in parts) for (i in 0 until len) { n++; if (e.add(f(i))) return n * 0.03 to e.spoke }; return 99.0 to e.spoke }
         val calm = { i: Int -> 4.0 + i % 3 }; val talk = { i: Int -> if (i % 9 < 6) 90.0 + i % 5 * 60 else 12.0 }; val tv = { i: Int -> if (i % 7 < 5) 15.0 + i % 4 * 6 else 6.0 }
-        val (a, ok) = ends(40 to calm, 60 to talk, 400 to calm); assertTrue("$a", ok && a in 3.9..4.4) // nói 1,8 giây rồi im
+        val (a, ok) = ends(40 to calm, 60 to talk, 400 to calm); assertTrue("$a", ok && a in 3.7..4.0) // nói 1,8 giây rồi im
         val (b, ok2) = ends(20 to talk, 400 to calm); assertTrue("$b", ok2 && b < 2.2) // nói ngay lúc mic vừa mở
-        val (c, ok3) = ends(40 to calm, 40 to talk, 25 to calm, 40 to talk, 400 to calm); assertTrue("$c", ok3 && c > 5.2) // ngừng lấy hơi 0,75 giây thì chưa xong
+        val (c, ok3) = ends(40 to calm, 40 to talk, 25 to calm, 40 to talk, 400 to calm); assertTrue("$c", ok3 && c > 5.0) // ngừng lấy hơi 0,75 giây thì chưa xong
         val (d, ok4) = ends(900 to calm); assertTrue("$d", !ok4 && d in 7.9..8.3) // không ai nói
         val (e, ok5) = ends(40 to tv, 50 to { i: Int -> talk(i) * 2 }, 900 to tv); assertTrue("$e", ok5 && e < 5.0) // TV đang mở phía xa
         val (f, ok6) = ends(900 to { i: Int -> 300.0 + i % 9 * 10 }); assertTrue("$f", !ok6 && f < 8.3) // quạt ù đều
@@ -273,7 +273,8 @@ class CoreTest {
         var sound = { n: Long -> 0 }; var n = 0L
         org.robolectric.shadows.ShadowAudioRecord.setSourceProvider { object : org.robolectric.shadows.ShadowAudioRecord.AudioRecordSource { override fun readInShortArray(d: ShortArray, o: Int, s: Int, block: Boolean): Int { for (i in 0 until s) d[o + i] = sound(n++).toShort(); return s } } }
         var sent: ByteArray? = null; var fail = false; val got = ArrayList<String>()
-        val ear = Ear(app, {}, {}, { keys }, { got += "đang chép" }) { w, _ -> sent = w; if (fail) throw Brain.Http(429, "") else "mở Zalo" }
+        val dead = java.net.ServerSocket(0).use { it.localPort }
+        val ear = Ear(app, {}, {}, { keys }, { got += "đang chép" }, "ws://127.0.0.1:$dead/ws") { w, _ -> sent = w; if (fail) throw Brain.Http(429, "") else "mở Zalo" }
         fun hear(): String { got.clear(); n = 0; ear.listen({ got += "$it" }, { got += if (it is Ear.Bad) "lỗi ${it.code}" else it.javaClass.simpleName }); val t = System.currentTimeMillis(); while (got.none { it != "đang chép" } && System.currentTimeMillis() - t < 9000) { Thread.sleep(5); main.idle() }; return got.joinToString() }
         val talk = { i: Long -> val s = i / 16000.0; if (s in 0.6..2.0 && i / 480 % 9 < 6) (400 * Math.sin(i * 0.2)).toInt() else (i % 7 - 3).toInt() }
         sound = talk; assertEquals("đang chép, mở Zalo", hear())
@@ -287,6 +288,34 @@ class CoreTest {
         assertEquals("AI vừa lỗi thì nhờ Google", "gọi Lan", google { it.triggerOnResults(android.os.Bundle().apply { putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("gọi Lan")) }) })
         assertEquals("null", google { it.triggerOnError(android.speech.SpeechRecognizer.ERROR_NO_MATCH) }); fail = false; assertEquals("Google cũng không nghe ra thì tự nghe lại", "đang chép, mở Zalo", hear())
         sound = { (it % 7 - 3).toInt() }; got.clear(); ear.listen({ got += "$it" }, {}); ear.stop(); Thread.sleep(200); main.idle(); assertEquals("đã bấm Thôi", "", got.joinToString())
+    }
+
+    /** Google giả chép ngay lúc đang nói: chữ tạm, chữ chốt từng đoạn, chốt sớm, đứt giữa chừng, im luôn. */
+    @Test fun chepNgayLucNoi() {
+        val srv = java.net.ServerSocket(0); var plan = ""; val got = java.util.Collections.synchronizedList(ArrayList<String>()); val pcm = java.io.ByteArrayOutputStream()
+        thread(isDaemon = true) { while (true) srv.accept().let { c -> thread(isDaemon = true) { c.use { runCatching {
+            val i = java.io.DataInputStream(c.inputStream); val o = java.io.DataOutputStream(c.outputStream); val h = StringBuilder(); while (!h.endsWith("\r\n\r\n")) h.append(i.read().toChar())
+            fun recv(): JSONObject { i.readUnsignedByte(); val n = when (val b = i.readUnsignedByte() - 128) { 126 -> i.readUnsignedShort(); 127 -> i.readLong().toInt(); else -> b }; val m = ByteArray(4).also { i.readFully(it) }; val d = ByteArray(n).also { i.readFully(it) }; return JSONObject(String(ByteArray(n) { (d[it].toInt() xor m[it % 4].toInt()).toByte() })) }
+            fun send(t: String) { val d = t.toByteArray(); o.write(0x81); if (d.size < 126) o.write(d.size) else { o.write(126); o.writeShort(d.size) }; o.write(d); o.flush() }
+            fun say(k: String, t: String) = send("""{"serverContent":{"$k":{"text":"$t"}}}""")
+            o.write("HTTP/1.1 101 x\r\n\r\n".toByteArray()); val s = recv().getJSONObject("setup"); got += s.getString("model") + s.getJSONObject("inputAudioTranscription").getJSONArray("languageCodes") + s.getJSONObject("generationConfig")
+            Thread.sleep(150); send("""{"setupComplete":{}}""") // nối chậm: tiếng nói lúc chờ không được mất
+            var n = 0
+            while (true) { val r = recv().getJSONObject("realtimeInput"); if (r.optBoolean("audioStreamEnd")) break
+                val a = r.getJSONObject("audio"); got += a.getString("mimeType"); pcm.write(java.util.Base64.getDecoder().decode(a.getString("data"))); n++
+                if (n == 1 && plan != "im") say("interimInputTranscription", "Mở"); if (n == 2 && plan != "im") say("inputTranscription", "Mở Zalo"); if (n == 2 && plan == "đứt") return@runCatching
+                if (n == 3 && plan == "hai đoạn") say("interimInputTranscription", "cho") }
+            if (plan == "hai đoạn") { Thread.sleep(200); say("inputTranscription", "cho Lan.") }
+            Thread.sleep(5000)
+        } } } } }
+        val url = "ws://127.0.0.1:${srv.localPort}/ws"
+        fun hear(p: String): Triple<String?, List<String>, Long> { plan = p; got.clear(); pcm.reset(); val parts = java.util.Collections.synchronizedList(ArrayList<String>()); val e = LiveEar("k", url) { parts += it }; for (b in 1..4) e.add(ByteArray(960) { b.toByte() }); Thread.sleep(400); val t = System.currentTimeMillis(); val r = e.end(); return Triple(r, parts.toList(), System.currentTimeMillis() - t) }
+        val (a, parts, ms) = hear("hai đoạn"); assertEquals("Mở Zalo cho Lan.", a); assertEquals(listOf("Mở", "Mở Zalo", "Mở Zalo cho", "Mở Zalo cho Lan."), parts); assertTrue("$ms", ms in 150..700)
+        assertEquals("""models/gemini-transcribe-live-1["vi-VN"]{"responseModalities":["TEXT"]}""", got[0]); assertEquals(List(4) { "audio/pcm;rate=16000" }, got.drop(1)); assertArrayEquals(ByteArray(3840) { (it / 960 + 1).toByte() }, pcm.toByteArray())
+        hear("chốt sớm").let { assertEquals("Mở Zalo", it.first); assertTrue("${it.third}", it.third < 800) } // Google chốt trước lúc mình báo xong thì không gửi gì thêm
+        hear("đứt").let { assertNull("mới nghe nửa câu thì không được làm theo", it.first); assertTrue("${it.third}", it.third < 300) }
+        hear("im").let { assertNull(it.first); assertTrue("${it.third}", it.third in 1400..2000) }
+        val dead = java.net.ServerSocket(0).use { it.localPort }; val e = LiveEar("k", "ws://127.0.0.1:$dead/ws") {}; Thread.sleep(200); val t = System.currentTimeMillis(); assertNull(e.end()); assertTrue(System.currentTimeMillis() - t < 300)
     }
 
     @Test fun chepLoiNoi() {
@@ -305,29 +334,54 @@ class CoreTest {
     }
 
     @Test fun tvSamsung() {
-        val at = java.net.InetAddress.getByName("127.0.0.77"); val got = java.util.Collections.synchronizedList(ArrayList<String>()); var power = "on"; var answer = "ms.channel.connect"
+        val at = java.net.InetAddress.getByName("127.0.0.77"); val got = java.util.Collections.synchronizedList(ArrayList<String>()); var power = "on"; var answer = "ms.channel.connect"; var frame = false; var yt = false
         fun http(port: Int, reply: (String, String) -> Pair<Int, String>) { val s = java.net.ServerSocket(port, 50, at); thread(isDaemon = true) { while (true) s.accept().use { c -> runCatching {
             val i = c.inputStream.bufferedReader(); val first = i.readLine(); var n = 0; while (true) { val l = i.readLine(); if (l.isEmpty()) break; if (l.startsWith("Content-Length", true)) n = l.substringAfter(':').trim().toInt() }
             val (code, body) = reply(first, String(CharArray(n) { i.read().toChar() })); c.outputStream.write("HTTP/1.1 $code x\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body".toByteArray()) } } } }
-        http(8001) { _, _ -> 200 to """{"device":{"id":"uuid:7","name":"[TV] Phong khach","modelName":"UA55","wifiMac":"a0:b1:c2:d3:e4:f5","TokenAuthSupport":"true","PowerState":"$power"},"type":"Samsung SmartTV"}""" }
+        http(8001) { l, _ -> when { "/applications/" !in l -> 200 to """{"device":{"id":"uuid:7","name":"[TV] Phong khach","modelName":"UA55","wifiMac":"a0:b1:c2:d3:e4:f5","TokenAuthSupport":"true","FrameTVSupport":"$frame","PowerState":"$power"},"type":"Samsung SmartTV"}"""
+            l.startsWith("GET") -> 200 to """{"id":"111299001912","name":"YouTube","running":$yt,"visible":$yt}"""; else -> { got += l.substringBefore(" HTTP"); yt = l.startsWith("POST"); 200 to "true" } } }
         http(8080) { l, b -> got += "$l $b"; 201 to "" }
         val tls = (AtvId.create().context().serverSocketFactory.createServerSocket(8002, 50, at) as SSLServerSocket)
         thread(isDaemon = true) { while (true) { val c = tls.accept(); thread(isDaemon = true) { c.use { runCatching {
             val i = java.io.DataInputStream(c.inputStream); val h = StringBuilder(); while (!h.endsWith("\r\n\r\n")) h.append(i.read().toChar()); got += h.lineSequence().first().substringAfter("control")
             fun send(t: String) { c.outputStream.write(byteArrayOf(0x81.toByte(), t.length.toByte()) + t.toByteArray()); c.outputStream.flush() }
-            c.outputStream.write("HTTP/1.1 101 x\r\n\r\n".toByteArray()); send("""{"event":"ed.edenTV.update"}"""); send("""{"event":"$answer","data":{"token":"123"}}""")
+            c.outputStream.write("HTTP/1.1 101 x\r\n\r\n".toByteArray()); send("""{"event":"ed.edenTV.update"}"""); send("""{"event":"ms.remote.touchDisable"}"""); send("""{"event":"$answer","data":{"token":"123"}}""")
             while (true) { i.readUnsignedByte(); val n = (i.readUnsignedByte() and 127).let { if (it == 126) i.readUnsignedShort() else it }; val m = ByteArray(4).also { i.readFully(it) }; val d = ByteArray(n).also { i.readFully(it) }
-                got += JSONObject(String(ByteArray(n) { (d[it].toInt() xor m[it % 4].toInt()).toByte() })).getJSONObject("params").getString("DataOfCmd") }
+                val p = JSONObject(String(ByteArray(n) { (d[it].toInt() xor m[it % 4].toInt()).toByte() })).getJSONObject("params"); val cmd = p.getString("Cmd"); val k = p.optString("DataOfCmd")
+                got += when { p.getString("TypeOfRemote") == "ProcessMouseDevice" -> cmd + (p.optJSONObject("Position")?.let { " ${it["x"]},${it["y"]}" } ?: ""); cmd == "Click" -> k; else -> "$cmd $k" }
+                if (k == "KEY_POWER" && cmd == (if (frame) "Release" else "Click")) power = "standby" }
         } } } } }
         val f = Samsung.find("127.0.0.5").single { it.host == "127.0.0.77" }; assertEquals(listOf("127.0.0.77", "[TV] Phong khach", "UA55", true), listOf(f.host, f.name, f.model, f.on)); assertNull(Samsung.info("127.0.0.78"))
         val prefs = Prefs(RuntimeEnvironment.getApplication()); val tv = Tv(RuntimeEnvironment.getApplication(), prefs)
         answer = "ms.channel.unauthorized"; assertTrue(assertThrows(Tv.Off::class.java) { tv.pairSamsung(f.host) }.message!!.contains("không cho Kiwi")); assertFalse(tv.paired)
         answer = "ms.channel.connect"; tv.pairSamsung(f.host); assertTrue(tv.paired && tv.samsung && !tv.linked); assertEquals("[TV] Phong khach", prefs.tvName)
-        tv.key(24, 2); Tv(RuntimeEnvironment.getApplication(), prefs).key(164); tv.video("abc12345678"); tv.video("")
-        assertTrue(tv.off()); power = "standby"; assertFalse(tv.off()); Thread.sleep(200)
-        assertEquals(listOf("?name=S2l3aQ%3D%3D HTTP/1.1", "?name=S2l3aQ%3D%3D HTTP/1.1", "KEY_VOLUP", "KEY_VOLUP", "?name=S2l3aQ%3D%3D&token=123 HTTP/1.1", "KEY_MUTE", "POST /ws/apps/YouTube HTTP/1.1 v=abc12345678", "POST /ws/apps/YouTube HTTP/1.1 ", "KEY_POWER"), got.toList())
+        tv.key(24, 2); Tv(RuntimeEnvironment.getApplication(), prefs).key(164); tv.video("abc12345678"); tv.search("Lạc trôi & mưa"); tv.move(-5, 7); tv.click()
+        assertTrue(tv.off()); assertFalse(tv.off()); Thread.sleep(200)
+        assertEquals(listOf("?name=S2l3aQ%3D%3D HTTP/1.1", "?name=S2l3aQ%3D%3D HTTP/1.1", "KEY_VOLUP", "KEY_VOLUP", "?name=S2l3aQ%3D%3D&token=123 HTTP/1.1", "KEY_MUTE", "POST /api/v2/applications/111299001912", "POST /ws/apps/YouTube HTTP/1.1 v=abc12345678",
+            "POST /api/v2/applications/111299001912", "POST /ws/apps/YouTube HTTP/1.1 inApp=true&vs=9&va=search&launch=voice&launch=search&vq=L%E1%BA%A1c+tr%C3%B4i+%26+m%C6%B0a", "Move -5,7", "LeftClick", "KEY_POWER"), got.toList())
+        // TV khung tranh: bấm một cái chỉ ra màn hình tranh, nên giữ nút rồi mới nhả, và không bấm thêm lần nào.
+        power = "on"; frame = true; got.clear(); assertTrue(tv.off()); assertEquals(List(40) { "Press KEY_POWER" } + "Release KEY_POWER", got.toList())
+        // Gõ hộ: đóng mở lại YouTube, vào ô tìm rồi gõ.
+        power = "on"; got.clear(); prefs.set("ytType", "1"); tv.search("ba"); assertEquals(listOf("DELETE /api/v2/applications/111299001912", "POST /api/v2/applications/111299001912", "KEY_LEFT", "KEY_UP", "KEY_ENTER"), got.take(5)); assertEquals(3 + Samsung.typing("ba").size, got.count { it.startsWith("KEY_") })
         prefs.tvHost = "127.0.0.78"; assertThrows(Tv.Off::class.java) { tv.off() } // địa chỉ đổi mà không tìm ra thì báo, không đứng máy
         tv.forget(); assertFalse(tv.paired || tv.samsung); assertThrows(Tv.Off::class.java) { tv.key(24) }
+    }
+
+    /** Bàn phím YouTube giả, chạy đúng luật đã đo trên TV thật; con trỏ đang ở đâu cũng phải gõ ra đúng chữ. */
+    @Test fun goHoYoutube() {
+        fun run(q: String, r0: Int, c0: Int): String {
+            var row = r0; var col = c0; val box = StringBuilder("bài cũ"); val rows = listOf("abcdefg", "hijklmn", "opqrstu", "vwxyz-'")
+            for (k in Samsung.typing(q)) when (k) {
+                19 -> { row = maxOf(row - 1, -1); if (row < 0) col = 0 }
+                20 -> { row = minOf(row + 1, 4); if (row == 4) col = 0 }
+                21 -> { assertTrue("sang trái ở cột đầu là văng khỏi bàn phím", col > 0); col-- }
+                22 -> col++
+                23 -> if (row in 0..3) box.append(rows[row][col]) else when (col) { 0 -> box.append(' '); 1 -> box.clear(); 2 -> return "$box" }
+                else -> box.append(k - 7)
+            }
+            return "chưa bấm Tìm"
+        }
+        for (q in listOf("Lạc Trôi" to "lac troi", "Đi để trở về 2" to "di de tro ve 2", "  Ngày 24/7 (live)!" to "ngay 24 7 live", "zagU" to "zagu")) for ((r, c) in listOf(-1 to 0, 0 to 0, 2 to 5, 4 to 2)) assertEquals(q.second, run(q.first, r, c))
     }
 
     /** Phần chiếu hình của TV Samsung giả ở 127.0.0.78: hỏi đường, gửi đúng khuôn, đợi tới lúc chiếu thật. */

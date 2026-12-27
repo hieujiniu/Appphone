@@ -37,7 +37,7 @@ class Prefs(private val c: Context) {
             "style" to "cô gái trẻ miền Nam chừng hai mươi tuổi, giọng trong và ngọt, điệu đà, nhí nhảnh, như em gái cưng nói chuyện với người nhà",
         )
         /** Những mục giao diện được phép sửa. */
-        val EDITABLE = setOf("you", "me", "open", "who", "remind", "order", "geminiModel", "groqModel", "confirm", "lock", "hear", "rate", "gemini", "groq", "youtube", "voice", "voiceModel", "local", "pitch", "style", "home")
+        val EDITABLE = setOf("you", "me", "open", "who", "remind", "order", "geminiModel", "groqModel", "confirm", "lock", "hear", "rate", "gemini", "groq", "youtube", "voice", "voiceModel", "local", "pitch", "style", "home", "ytType")
         val SECRET = setOf("gemini", "groq", "youtube")
     }
 }

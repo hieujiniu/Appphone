@@ -123,25 +123,52 @@ class Tv(private val ctx: Context, private val prefs: Prefs) {
             ?: throw Off("Không thấy TV trong mạng Wi-Fi, TV đang bật thì kiểm tra lại Wi-Fi")
     }
 
-    @Synchronized private fun samsungKey(code: Int) {
-        tizen?.takeIf { it.fresh }?.let { try { return it.key(code) } catch (_: IOException) {} }
+    @Synchronized private fun samsungDo(f: (Samsung) -> Unit) {
+        tizen?.takeIf { it.fresh }?.let { try { return f(it) } catch (_: IOException) {} }
         tizen?.close(); tizen = null
         val saved = JSONObject(prefs.get("samsung"))
-        // Nút nguồn lúc TV đã tắt hẳn: không còn ai nghe điều khiển, phải đánh thức.
-        if (code == AtvRemote.POWER && Samsung.info(prefs.tvHost) == null) return Samsung.wake(saved.optString("mac"))
         val s = try { Samsung(samsungNow().host, saved.optString("token")) } catch (e: Off) { throw e } catch (_: Exception) { throw Off("TV không cho kết nối, ngắt rồi nối lại TV giúp con") }
         tizen = s
         prefs.set("samsung", saved.put("token", s.token).toString())
-        s.key(code)
+        f(s)
     }
+
+    /** Nút nguồn lúc TV đã tắt hẳn: không còn ai nghe điều khiển, phải đánh thức. */
+    private fun samsungKey(code: Int) = if (code == AtvRemote.POWER && Samsung.info(prefs.tvHost) == null) Samsung.wake(JSONObject(prefs.get("samsung")).optString("mac")) else samsungDo { it.key(code) }
+    fun move(x: Int, y: Int) = samsungDo { it.move(x, y) }
+    fun click() = samsungDo { it.click() }
 
     fun key(code: Int, n: Int = 1) = repeat(n.coerceIn(1, 20)) { if (it > 0) Thread.sleep(if (samsung) 250 else 120); if (samsung) samsungKey(code) else run { r -> r.key(code) } }
     fun link(url: String) = run { it.link(url) }
     /** Mở video YouTube, [id] rỗng thì chỉ mở YouTube. */
-    fun video(id: String) = if (samsung) Samsung.youtube(samsungNow().host, id) else link("https://www.youtube.com/" + if (id.isEmpty()) "" else "watch?v=$id")
+    fun video(id: String) = if (samsung) Samsung.youtube(samsungNow().host, if (id.isEmpty()) "" else "v=$id") else link("https://www.youtube.com/" + if (id.isEmpty()) "" else "watch?v=$id")
 
-    /** Tắt hẳn chứ không bật ngược: nút nguồn là nút bật/tắt nên phải biết TV đang bật. */
-    fun off(): Boolean = if (samsung) samsungNow().on.also { if (it) samsungKey(AtvRemote.POWER) } else run { r -> r.on.also { if (it) r.key(AtvRemote.POWER) } }
+    /** Hiện danh sách bài của [q] trên YouTube của TV Samsung. Mục "Gõ hộ trên TV" bật thì vào ô tìm của YouTube gõ từng chữ. */
+    fun search(q: String) {
+        val host = samsungNow().host
+        if (!prefs.on("ytType")) return Samsung.youtube(host, Samsung.searchLink(q))
+        if (!Samsung.openYoutube(host, true, 7000)) throw Off("TV không cho mở YouTube từ điện thoại")
+        // Từ trang đầu: sang trái ra dãy mục, lên một mục là ô tìm.
+        for (k in listOf(21, 19, 23)) { samsungKey(k); Thread.sleep(800) }
+        Thread.sleep(1500)
+        for (k in Samsung.typing(q)) { samsungKey(k); Thread.sleep(180) }
+    }
+
+    /**
+     * Tắt hẳn chứ không bật ngược: nút nguồn là nút bật/tắt nên phải biết TV đang bật. false = TV đang tắt sẵn.
+     * TV khung tranh bấm nút nguồn một cái chỉ ra màn hình tranh, phải giữ nút mới tắt.
+     */
+    fun off(): Boolean {
+        if (!samsung) return run { r -> r.on.also { if (it) r.key(AtvRemote.POWER) } }
+        val tv = samsungNow()
+        if (!tv.on) return false
+        // Hai lần liền không thấy bật mới tính là tắt, vì Wi-Fi chập chờn cũng làm TV im một nhịp.
+        fun gone(): Boolean { var n = 0; repeat(20) { n = if (Samsung.info(tv.host, 1000)?.on == true) 0 else n + 1; if (n == 2) return true; Thread.sleep(500) }; return false }
+        if (tv.frame) samsungDo { it.hold() } else samsungDo { it.key(AtvRemote.POWER) }
+        if (!tv.tells || gone()) return true
+        if (!tv.frame) { samsungDo { it.hold() }; if (gone()) return true }
+        throw Off("TV vẫn chưa tắt hẳn, giữ nút nguồn trên điều khiển của TV để tắt")
+    }
 
     fun isOn() = samsungNow().on
     /** Điện thoại đang mở video [path] ở cổng [port], TV Samsung tự tải về chiếu. Trả về khi TV đã chiếu. */

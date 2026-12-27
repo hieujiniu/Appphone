@@ -210,7 +210,7 @@ class Mouth(private val c: Context, private val p: Prefs, private val base: Stri
  * Tai của Kiwi. Có mã AI ([keys] khác null) thì tự thu rồi nhờ AI chép ra chữ, vì máy nghe của ứng dụng Google có máy trả về rỗng;
  * không thì nhờ máy nghe của Google. [think] báo đã thu xong, đang chép. Chỉ gọi từ luồng giao diện.
  */
-class Ear(private val c: Context, private val partial: (String) -> Unit, private val level: (Float) -> Unit, private val keys: () -> Keys? = { null }, private val think: () -> Unit = {}, private val ai: (ByteArray, Keys) -> String? = { w, k -> Brain.hear(w, k) }) {
+class Ear(private val c: Context, private val partial: (String) -> Unit, private val level: (Float) -> Unit, private val keys: () -> Keys? = { null }, private val think: () -> Unit = {}, private val base: String = LiveVoice.GOOGLE, private val ai: (ByteArray, Keys) -> String? = { w, k -> Brain.hear(w, k) }) {
     /** [code] là mã lỗi của SpeechRecognizer. */
     class Bad(val code: Int) : Exception()
 
@@ -232,11 +232,13 @@ class Ear(private val c: Context, private val partial: (String) -> Unit, private
         val me = turn; done = false
         Thread {
             var wav: ByteArray? = null
+            // Groq đứng trước thì theo ý người dùng, chép sau khi nói xong.
+            val live = if (k.order.firstOrNull { (if (it == "gemini") k.gemini else k.groq).isNotEmpty() } == "gemini") LiveEar(k.gemini, base) { t -> main.post { if (me == turn && wav == null) partial(t) } } else null
             val r = try {
-                wav = Hear.take({ me == turn }, { done }, level)
-                val text = wav?.let { main.post { if (me == turn) think() }; ai(it, k) }
+                wav = Hear.take({ me == turn }, { done }, level) { live?.add(it) }
+                val text = wav?.let { main.post { if (me == turn) think() }; live?.end() ?: ai(it, k) }
                 Runnable { heard(text) }
-            } catch (e: Exception) { Runnable { if (wav != null) tired = System.currentTimeMillis() + 300_000; fail(e) } }
+            } catch (e: Exception) { Runnable { if (wav != null) tired = System.currentTimeMillis() + 300_000; fail(e) } } finally { live?.close() }
             main.post { if (me == turn) { stop(); r.run() } }
         }.start()
     }

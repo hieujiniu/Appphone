@@ -40,6 +40,7 @@ open class KiwiActivity : Activity() {
     private var player: MediaPlayer? = null
     private var share: MiniHttp? = null
     private var picking = "photo"
+    private val air by lazy { Air(this) { x, y -> tv.move(x, y) } }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(b: Bundle?) {
@@ -124,8 +125,11 @@ open class KiwiActivity : Activity() {
             "tvForget" -> { tv.forget(); return state() }
             "tvKey" -> tv.key(x.getInt("code"))
             "tvOff" -> return tv.off()
+            "tvMove" -> tv.move(x.getInt("x"), x.getInt("y"))
+            "tvClick" -> tv.click()
+            "air" -> air.on(x.getBoolean("on"))
             "youtube" -> return youtube(s("q"))
-            "ytTv" -> return if (YT_ID.matches(s("id"))) { tv.video(s("id")); true } else youtubeOnTv(s("q"))
+            "ytTv" -> if (YT_ID.matches(s("id"))) tv.video(s("id")) else youtubeOnTv(s("q"))
 
             "pick" -> runOnUiThread { picking = s("which"); @Suppress("DEPRECATION") startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), 7) }
             "faceReset" -> { prefs.face.delete(); return state() }
@@ -200,12 +204,11 @@ open class KiwiActivity : Activity() {
         return JSONArray((0 until r.length()).map { r.getJSONObject(it) }.map { JSONObject().put("id", it.getJSONObject("id").getString("videoId")).put("title", android.text.Html.fromHtml(it.getJSONObject("snippet").getString("title"), 0).toString()).put("by", it.getJSONObject("snippet").getString("channelTitle")) })
     }
 
-    /** false = chỉ mở được YouTube chứ chưa ra bài: TV Samsung không nhận lệnh tìm, phải có mã YouTube để biết số video. */
-    fun youtubeOnTv(q: String): Boolean {
-        val id = if (q.isNotEmpty() && prefs.get("youtube").isNotEmpty()) runCatching { youtube(q).getJSONObject(0).getString("id") }.getOrNull() else null
-        if (id != null || q.isEmpty() || tv.samsung) tv.video(id ?: "")
-        else tv.link(if (tv.linked) "kiwi://youtube?q=" + Uri.encode(q) else "https://www.youtube.com/results?search_query=" + Uri.encode(q))
-        return id != null || q.isEmpty() || !tv.samsung
+    fun youtubeOnTv(q: String) {
+        if (q.isEmpty()) return tv.video("")
+        if (tv.samsung) return tv.search(q)
+        val id = if (prefs.get("youtube").isEmpty()) null else runCatching { youtube(q).getJSONObject(0).getString("id") }.getOrNull()
+        if (id != null) tv.video(id) else tv.link(if (tv.linked) "kiwi://youtube?q=" + Uri.encode(q) else "https://www.youtube.com/results?search_query=" + Uri.encode(q))
     }
 
     fun askPerm(p: String) {
@@ -250,7 +253,7 @@ open class KiwiActivity : Activity() {
     private fun recStop() { recorder?.let { r -> runCatching { r.stop() }.onFailure { prefs.record.delete() }; r.release() }; recorder = null }
 
     override fun onResume() { super.onResume(); if (::web.isInitialized) emit("state", JSONObject()) }
-    override fun onStop() { super.onStop(); if (::web.isInitialized) { talk.stop(); recStop() } }
+    override fun onStop() { super.onStop(); if (::web.isInitialized) { talk.stop(); recStop(); air.on(false) } }
     override fun onDestroy() {
         super.onDestroy()
         if (::web.isInitialized) { mouth.close(); share?.close(); player?.release(); web.destroy() }
