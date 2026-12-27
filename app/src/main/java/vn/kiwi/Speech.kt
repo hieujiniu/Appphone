@@ -27,11 +27,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Máy nghe của Google (hoặc hãng khác) trên máy, không bao giờ là chính Kiwi. */
-fun recognizerOf(c: Context): ComponentName? {
+/** Các máy nghe trên máy, của Google đứng trước, không bao giờ là chính Kiwi. */
+fun recognizersOf(c: Context): List<ComponentName> {
     val all = c.packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0).map { ComponentName(it.serviceInfo.packageName, it.serviceInfo.name) }.filter { it.packageName != c.packageName }
-    return all.firstOrNull { it.packageName == "com.google.android.googlequicksearchbox" } ?: all.firstOrNull { it.packageName.startsWith("com.google.") } ?: all.firstOrNull()
+    return all.sortedBy { if (it.packageName == "com.google.android.googlequicksearchbox") 0 else if (it.packageName.startsWith("com.google.")) 1 else 2 }
 }
+fun recognizerOf(c: Context) = recognizersOf(c).firstOrNull()
 
 /** Câu nghe lại có đúng là câu đã đưa không: ít nhất 8 phần 10 số từ trùng nhau, không dài thêm. */
 fun sameWords(said: String, text: String): Boolean {
@@ -41,7 +42,7 @@ fun sameWords(said: String, text: String): Boolean {
 }
 
 /** Miệng của Kiwi: giọng trẻ trực tuyến khi có mã Gemini và có mạng, không thì giọng sẵn trong máy. */
-class Mouth(private val c: Context, private val p: Prefs) {
+class Mouth(private val c: Context, private val p: Prefs, private val base: String = LiveVoice.GOOGLE) {
     private val main = Handler(Looper.getMainLooper())
     private val done = HashMap<String, () -> Unit>()
     private val ready = CountDownLatch(1)
@@ -57,6 +58,7 @@ class Mouth(private val c: Context, private val p: Prefs) {
     private val line = Any()
     @Volatile private var live: LiveVoice? = null
     @Volatile private var speaking = false
+    @Volatile private var sounding = -1 // câu đã có người nói: giọng trẻ đã ra tiếng, hoặc đã chuyển sang giọng máy
     @Volatile private var restUntil = 0L
     private var track: AudioTrack? = null
 
@@ -78,30 +80,38 @@ class Mouth(private val c: Context, private val p: Prefs) {
         tts.setPitch(p.get("pitch").toFloatOrNull() ?: 1f); tts.setSpeechRate(rate())
     }
 
-    /** Nói rồi gọi [then] trên luồng giao diện. [online] = false để chữ không rời khỏi máy. */
-    fun say(text: String, online: Boolean = true, then: () -> Unit = {}) {
+    /**
+     * Nói rồi gọi [then] trên luồng giao diện. [online] = false để chữ không rời khỏi máy.
+     * Mic chỉ mở sau [then], nên mạng chậm mà giọng trẻ chưa ra tiếng thì chuyển sang giọng máy; [quick] = câu chào, đợi ít hơn.
+     */
+    fun say(text: String, online: Boolean = true, quick: Boolean = false, then: () -> Unit = {}) {
         hush()
         val me = turn.get()
+        main.postDelayed({
+            if (sounding != me && turn.compareAndSet(me, me + 1)) { if (!quick) rest(); Thread { local(text, me + 1, then) }.start() }
+        }, if (quick) 1200 else 4000)
         Thread {
             val cfg = cfg()
             val ok = online && cfg != null && text.length <= 600 && System.currentTimeMillis() > restUntil && try { stream(cfg, text, me); true } catch (_: Exception) { rest(); false }
             if (me != turn.get()) return@Thread
-            if (ok) main.post { if (me == turn.get()) then() } else local(text, then)
+            if (ok) main.post { if (me == turn.get()) then() } else { sounding = me; local(text, me, then) }
         }.start()
     }
 
     /** Nghe thử giọng đang chọn; lỗi thì ném ra để người dùng thấy, không lặng lẽ đổi giọng. */
-    fun sample(text: String) { hush(); restUntil = 0; val cfg = cfg(); if (cfg == null) local(text) {} else stream(cfg, text, turn.get()) }
+    fun sample(text: String) { hush(); restUntil = 0; val cfg = cfg(); if (cfg == null) local(text, turn.get()) {} else stream(cfg, text, turn.get()) }
 
     /** Máy không có giọng Việt thì gọi [then] ngay để không bị treo. */
-    private fun local(text: String, then: () -> Unit) {
+    private fun local(text: String, me: Int, then: () -> Unit) {
         ready.await(5, TimeUnit.SECONDS)
+        if (me != turn.get()) return
         val parts = text.chunked(3500)
         val id = "k${n.incrementAndGet()}"
         synchronized(done) { done.keys.removeAll { it.startsWith("k") }; done[id] = then }
         tune()
         val r = parts.mapIndexed { i, t -> tts.speak(t, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, if (i == parts.lastIndex) id else "p$i") }
         if (!vietnamese || r.last() != TextToSpeech.SUCCESS) finish(id)
+        else main.postDelayed({ finish(id) }, 5000 + (text.length * 150 / rate()).toLong()) // giọng máy đôi khi quên báo đã nói xong
     }
 
     fun hush() {
@@ -119,7 +129,7 @@ class Mouth(private val c: Context, private val p: Prefs) {
 
     /** Mở sẵn kết nối trong lúc người dùng đang nói, để lúc trả lời không phải chờ. */
     fun warm() { val cfg = cfg() ?: return; if (System.currentTimeMillis() > restUntil) Thread { try { synchronized(line) { open(cfg) } } catch (_: Exception) { rest() } }.start() }
-    private fun open(cfg: VoiceCfg) = live?.takeIf { it.cfg == cfg && it.fresh } ?: run { live?.close(); live = null; LiveVoice(cfg).also { live = it } }
+    private fun open(cfg: VoiceCfg) = live?.takeIf { it.cfg == cfg && it.fresh } ?: run { live?.close(); live = null; LiveVoice(cfg, base).also { live = it } }
 
     private fun fetch(cfg: VoiceCfg, text: String, whole: Boolean, out: (ByteArray) -> Unit): String = synchronized(line) {
         val old = live
@@ -145,7 +155,7 @@ class Mouth(private val c: Context, private val p: Prefs) {
         var frames = 0
         fun put(b: ByteArray) {
             var i = 0
-            while (i < b.size && me == turn.get()) { val k = t.write(b, i, b.size - i); if (k <= 0) break; i += k }
+            while (i < b.size && me == turn.get()) { val k = t.write(b, i, b.size - i); if (k <= 0) break; i += k; sounding = me }
             frames += i / 2
         }
         try {
@@ -166,7 +176,7 @@ class Mouth(private val c: Context, private val p: Prefs) {
         } catch (e: Exception) {
             // Đã bị bảo im, hoặc đã nói được một phần: không đọc lại từ đầu bằng giọng khác.
             if (me == turn.get()) { rest(); if (frames == 0) throw e }
-        } finally { synchronized(this) { track = null; t.release() } }
+        } finally { synchronized(this) { if (track === t) track = null; t.release() } }
     }
 
     /** Ghi câu nói thành file để gửi sang TV, vì TV có thể không có giọng Việt. Không gọi từ luồng giao diện. */
@@ -198,23 +208,34 @@ class Mouth(private val c: Context, private val p: Prefs) {
 
 /** Tai của Kiwi. Chỉ gọi từ luồng giao diện. */
 class Ear(private val c: Context, private val partial: (String) -> Unit, private val level: (Float) -> Unit) {
+    private val main = Handler(Looper.getMainLooper())
     private var r: SpeechRecognizer? = null
+    private var turn = 0 // mỗi lần mở mic một số, để tin báo muộn của lần trước không động vào lần này
 
-    /** Trả câu nghe được; null = không nghe ra; ném mã lỗi khác qua [fail]. */
+    /** Trả câu nghe được; null = không nghe ra. Máy nghe bận hay hỏng thì thử cái kế, rồi lại cái đầu; hết cách mới báo mã lỗi qua [fail]. */
     fun listen(heard: (String?) -> Unit, fail: (Int) -> Unit) {
+        val all = recognizersOf(c)
+        if (all.isEmpty()) { stop(); fail(SpeechRecognizer.ERROR_CLIENT) } else listen(all + all[0], heard, fail)
+    }
+
+    private fun listen(left: List<ComponentName>, heard: (String?) -> Unit, fail: (Int) -> Unit) {
         stop()
-        val who = recognizerOf(c) ?: return fail(SpeechRecognizer.ERROR_CLIENT)
-        r = SpeechRecognizer.createSpeechRecognizer(c, who).apply {
+        val me = turn
+        fun next(e: Int) { if (me != turn) return; stop(); if (left.size > 1) main.postDelayed({ listen(left.drop(1), heard, fail) }, 300) else fail(e) }
+        /** Máy nghe im luôn, không nghe mà cũng không báo lỗi. */
+        fun alive(ms: Long) { if (me != turn) return; main.removeCallbacksAndMessages(null); main.postDelayed({ next(SpeechRecognizer.ERROR_CLIENT) }, ms) }
+        alive(5000)
+        r = SpeechRecognizer.createSpeechRecognizer(c, left[0]).apply {
             setRecognitionListener(object : RecognitionListener {
                 private fun best(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }
-                override fun onResults(b: Bundle?) { stop(); heard(best(b)) }
-                override fun onPartialResults(b: Bundle?) { best(b)?.let(partial) }
-                override fun onError(e: Int) { stop(); if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) heard(null) else fail(e) }
+                override fun onResults(b: Bundle?) { if (me == turn) { stop(); heard(best(b)) } }
+                override fun onPartialResults(b: Bundle?) { alive(20_000); best(b)?.let(partial) }
+                override fun onError(e: Int) { if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) onResults(null) else next(e) }
                 override fun onRmsChanged(v: Float) = level(v)
-                override fun onReadyForSpeech(b: Bundle?) {}
-                override fun onBeginningOfSpeech() {}
+                override fun onReadyForSpeech(b: Bundle?) = alive(20_000)
+                override fun onBeginningOfSpeech() = alive(20_000)
                 override fun onBufferReceived(b: ByteArray?) {}
-                override fun onEndOfSpeech() {}
+                override fun onEndOfSpeech() = alive(10_000)
                 override fun onEvent(t: Int, b: Bundle?) {}
             })
             startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -224,5 +245,5 @@ class Ear(private val c: Context, private val partial: (String) -> Unit, private
 
     /** Bấm "Xong": ngừng thu nhưng vẫn chờ kết quả. */
     fun enough() { r?.stopListening() }
-    fun stop() { r?.destroy(); r = null }
+    fun stop() { turn++; main.removeCallbacksAndMessages(null); r?.destroy(); r = null }
 }

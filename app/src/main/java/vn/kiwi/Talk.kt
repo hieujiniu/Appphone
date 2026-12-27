@@ -12,7 +12,7 @@ import java.util.UUID
 /** Tạo lời nhắc và gửi sang Kiwi TV. */
 class Remind(private val prefs: Prefs, private val tv: Tv, private val mouth: Mouth) {
     private fun make(text: String, rec: Boolean, secs: Int): Pair<JSONObject, ByteArray> {
-        if (!tv.linked) throw Tv.Off("Chưa nối với Kiwi trên TV")
+        if (!tv.linked) throw Tv.Off(if (tv.samsung) "TV Samsung chưa hiện được lời nhắc" else "Chưa nối với Kiwi trên TV")
         val line = text.trim().ifEmpty { prefs.get("remind") }.take(120)
         val voice = if (rec) prefs.record.takeIf { it.length() > 0 }?.readBytes() ?: throw Tv.Off("Chưa ghi âm giọng nói")
         else mouth.toFile(line) ?: throw Tv.Off("Điện thoại chưa có giọng đọc tiếng Việt")
@@ -56,16 +56,16 @@ class Talk(private val a: KiwiActivity) {
     private fun emit(phase: String, heard: String? = null, say: String? = null, ask: Boolean = false) =
         a.emit("talk", JSONObject().put("phase", phase).putOpt("heard", heard).putOpt("say", say).put("ask", ask))
 
-    fun start() { stop(); a.mouth.warm(); missed = 0; pending = null; say(Reply("$open ${who.me} nghe"), true) }
+    fun start() { stop(); a.mouth.warm(); missed = 0; pending = null; say(Reply("$open ${who.me} nghe"), true, true) }
     fun stop() { ear.stop(); a.mouth.hush(); emit("idle") }
 
-    private fun say(r: Reply, listen: Boolean = r.ask) {
+    private fun say(r: Reply, listen: Boolean = r.ask, quick: Boolean = false) {
         // Máy đang khoá: hiện khung mở khoá ngay lúc Kiwi bắt đầu nói, nhìn vào máy hay chạm vân tay là việc chạy liền.
         val unlock = r.then != null && !r.ask && !r.free && a.locked()
         val text = if (unlock && a.needsOwner()) "${r.say.trimEnd('.')}. ${who.you.replaceFirstChar { it.uppercase() }} mở khoá giúp ${who.me} nha." else r.say
         emit("speak", say = text, ask = r.ask)
         if (unlock) run(r)
-        a.mouth.say(text) {
+        a.mouth.say(text, quick = quick) {
             if (!unlock && !r.ask) run(r)
             if (listen && !a.isFinishing) hear() else emit("idle")
         }
@@ -87,7 +87,7 @@ class Talk(private val a: KiwiActivity) {
         }, { code -> emit("idle", say = "$open, " + when (code) {
             SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER -> "mạng đang yếu nên ${who.me} chưa nghe được ạ."
             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "ứng dụng Google cần quyền micro thì ${who.me} mới nghe được ạ."
-            else -> if (recognizerOf(a) == null) "máy chưa có ứng dụng Google để nghe, ${who.you} cài hoặc bật lại giúp ${who.me} ạ." else "máy nghe đang bận, ${who.you} bấm nói lại giúp ${who.me} ạ."
+            else -> if (recognizerOf(a) == null) "máy chưa có ứng dụng Google để nghe, ${who.you} cài hoặc bật lại giúp ${who.me} ạ." else "máy nghe của Google đang lỗi (mã $code), ${who.you} bấm nói lại giúp ${who.me} ạ."
         }) })
     }
 
@@ -203,7 +203,7 @@ class Talk(private val a: KiwiActivity) {
         val onTv = where == "tv" || where != "phone" && a.tv.paired
         val what = if (q.isEmpty()) "YouTube" else "$q trên YouTube"
         if (!onTv) return Reply("$open, ${who.me} mở $what ạ", then = { a.phone.youtube(q) })
-        a.youtubeOnTv(q)
+        if (!a.youtubeOnTv(q)) return Reply("$open, ${who.me} mở YouTube trên TV rồi, " + if (a.prefs.get("youtube").isEmpty()) "còn muốn ra đúng bài thì ${who.you} thêm mã YouTube trong Cài đặt giúp ${who.me} ạ." else "nhưng ${who.me} chưa tìm ra bài đó ạ.")
         return Reply("$open, ${who.me} mở $what trên TV rồi ạ.")
     }
 }

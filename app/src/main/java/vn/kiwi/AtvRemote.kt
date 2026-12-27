@@ -96,18 +96,19 @@ class Pb {
     }
 }
 
+/** TV trong nhà dùng chứng chỉ tự ký nên không có ai để đối chiếu; mã ghép đôi hoặc nút Cho phép trên TV mới là thứ xác thực. */
+object AnyCert : X509TrustManager {
+    override fun checkClientTrusted(c: Array<X509Certificate>?, a: String?) {}
+    override fun checkServerTrusted(c: Array<X509Certificate>?, a: String?) {}
+    override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
+}
+
 /** Chứng chỉ của "chiếc điều khiển" này. TV nhớ nó sau khi ghép đôi. */
 class AtvId(val key: PrivateKey, val cert: X509Certificate) {
     fun context(): SSLContext {
         val ks = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null); setKeyEntry("kiwi", key, CharArray(0), arrayOf(cert)) }
         val km = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(ks, CharArray(0)) }
-        // TV dùng chứng chỉ tự ký nên không có ai để đối chiếu; mã ghép đôi mới là thứ xác thực hai bên.
-        val trust = object : X509TrustManager {
-            override fun checkClientTrusted(c: Array<X509Certificate>?, a: String?) {}
-            override fun checkServerTrusted(c: Array<X509Certificate>?, a: String?) {}
-            override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
-        }
-        return SSLContext.getInstance("TLS").apply { init(km.keyManagers, arrayOf(trust), null) }
+        return SSLContext.getInstance("TLS").apply { init(km.keyManagers, arrayOf(AnyCert), null) }
     }
 
     fun pack(): Pair<ByteArray, ByteArray> = key.encoded to cert.encoded

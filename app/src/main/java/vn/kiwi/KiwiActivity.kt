@@ -116,15 +116,15 @@ open class KiwiActivity : Activity() {
             "assistant" -> runOnUiThread { openFirst(Settings.ACTION_VOICE_INPUT_SETTINGS, Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS, Settings.ACTION_SETTINGS) }
             "voices" -> runOnUiThread { openFirst("com.android.settings.TTS_SETTINGS", Settings.ACTION_SETTINGS) }
 
-            "tvFind" -> return JSONArray(tv.find().map { JSONObject().put("name", it.name).put("host", it.host) })
-            "tvPair" -> tv.pairStart(Tv.Found(s("name"), s("host")))
+            "tvFind" -> return JSONArray(tv.findAll().map { JSONObject().put("name", it.name).put("host", it.host).put("samsung", it.samsung).put("note", it.note) })
+            "tvPair" -> { if (x.optBoolean("samsung")) tv.pairSamsung(s("host")) else tv.pairStart(Tv.Found(s("name"), s("host"))); return state() }
             "tvCode" -> { tv.pairFinish(s("code")); if (tv.hasKiwi()) runCatching { tv.linkKiwi() }; return state() }
             "tvKiwi" -> return state().put("power", tv.linkKiwi())
             "tvForget" -> { tv.forget(); return state() }
             "tvKey" -> tv.key(x.getInt("code"))
             "tvOff" -> return tv.off()
             "youtube" -> return youtube(s("q"))
-            "ytTv" -> if (YT_ID.matches(s("id"))) tv.link("https://www.youtube.com/watch?v=" + s("id")) else youtubeOnTv(s("q"))
+            "ytTv" -> return if (YT_ID.matches(s("id"))) { tv.video(s("id")); true } else youtubeOnTv(s("q"))
 
             "pick" -> runOnUiThread { picking = s("which"); @Suppress("DEPRECATION") startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), 7) }
             "faceReset" -> { prefs.face.delete(); return state() }
@@ -171,7 +171,7 @@ open class KiwiActivity : Activity() {
         return j.put("perms", JSONObject(PERMS.mapValues { (k, v) -> if (k == "files") phone.canFiles() else phone.can(v) }))
             .put("assistant", Build.VERSION.SDK_INT >= 29 && getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_ASSISTANT))
             .put("ear", recognizerOf(this) != null).put("mouth", mouth.vietnamese).put("voices", JSONArray(mouth.voices))
-            .put("tvName", if (tv.paired) prefs.tvName else "").put("tvLinked", tv.linked).put("items", prefs.items)
+            .put("tvName", if (tv.paired) prefs.tvName else "").put("tvLinked", tv.linked).put("samsung", tv.samsung).put("ip", myIp() ?: "").put("items", prefs.items)
             .put("photo", stamp(prefs.photo)).put("face", stamp(prefs.face)).put("record", prefs.record.length() > 0)
             .put("locked", locked()).put("version", packageManager.getPackageInfo(packageName, 0).versionName)
     }
@@ -199,14 +199,12 @@ open class KiwiActivity : Activity() {
         return JSONArray((0 until r.length()).map { r.getJSONObject(it) }.map { JSONObject().put("id", it.getJSONObject("id").getString("videoId")).put("title", android.text.Html.fromHtml(it.getJSONObject("snippet").getString("title"), 0).toString()).put("by", it.getJSONObject("snippet").getString("channelTitle")) })
     }
 
-    fun youtubeOnTv(q: String) {
+    /** false = chỉ mở được YouTube chứ chưa ra bài: TV Samsung không nhận lệnh tìm, phải có mã YouTube để biết số video. */
+    fun youtubeOnTv(q: String): Boolean {
         val id = if (q.isNotEmpty() && prefs.get("youtube").isNotEmpty()) runCatching { youtube(q).getJSONObject(0).getString("id") }.getOrNull() else null
-        tv.link(when {
-            id != null -> "https://www.youtube.com/watch?v=$id"
-            q.isEmpty() -> "https://www.youtube.com/"
-            tv.linked -> "kiwi://youtube?q=" + Uri.encode(q)
-            else -> "https://www.youtube.com/results?search_query=" + Uri.encode(q)
-        })
+        if (id != null || q.isEmpty() || tv.samsung) tv.video(id ?: "")
+        else tv.link(if (tv.linked) "kiwi://youtube?q=" + Uri.encode(q) else "https://www.youtube.com/results?search_query=" + Uri.encode(q))
+        return id != null || q.isEmpty() || !tv.samsung
     }
 
     fun askPerm(p: String) {

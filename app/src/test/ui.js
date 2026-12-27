@@ -9,7 +9,7 @@ const mock = () => {
     state: () => S, set: ({ k, v }) => { if (k in S) S[k] = v; if ('has_' + k in S) S['has_' + k] = true; return S; },
     start: () => { setTimeout(() => kiwiEvent('talk', { phase: 'listen', heard: '', ask: false }), 30); }, stop: () => kiwiEvent('talk', { phase: 'idle' }),
     ask: ({ text }) => { kiwiEvent('talk', { phase: 'think', heard: text }); setTimeout(() => kiwiEvent('talk', { phase: 'listen', say: 'Dạ, con gọi cho Lan, đúng không ba tí?', ask: true }), 60); },
-    tvFind: () => [{ name: 'Xiaomi TV', host: '192.168.1.20' }], tvPair: () => true, tvCode: ({ code }) => { if (code !== 'A1B2C3') throw new Error('Mã chưa đúng'); S.tvName = 'Xiaomi TV'; return S; }, tvKiwi: () => { S.tvLinked = true; return { ...S, power: true }; },
+    tvFind: () => window.NONE ? [] : [{ name: 'Xiaomi TV', host: '192.168.1.20', note: '192.168.1.20' }, { name: '[TV] Samsung 7 <b>', host: '192.168.1.30', samsung: true, note: 'Samsung UA55, 192.168.1.30' }], tvPair: ({ samsung }) => { if (samsung) Object.assign(S, { samsung: true, tvName: '[TV] Samsung 7 <b>' }); return S; }, tvForget: () => Object.assign(S, { samsung: false, tvName: '' }), ytTv: ({ id }) => !(S.samsung && !id && !S.has_youtube), tvCode: ({ code }) => { if (code !== 'A1B2C3') throw new Error('Mã chưa đúng'); S.tvName = 'Xiaomi TV'; return S; }, tvKiwi: () => { S.tvLinked = true; return { ...S, power: true }; },
     voiceFind: () => [{ id: 'Leda', name: 'Leda', note: '' }, { id: 'vi-x-1', name: 'Bé <i>My</i>', note: 'Southern, Sweet' }], voiceTry: () => { if (S.voice === 'Zephyr') throw new Error('Mã Gemini chưa đúng'); return true; },
     share: ({ on }) => on ? 'http://192.168.1.23:8080' : null, files: () => files, items: () => S.items,
     itemAdd: (x) => { S.items = [...S.items, { id: 'a' + S.items.length, text: x.text || S.remind, daily: !!x.daily, time: x.time || '22:15', secs: x.secs, on: true }]; }, itemOn: ({ id, on }) => S.items = S.items.map((i) => i.id === id ? { ...i, on } : i), itemDel: ({ id }) => S.items = S.items.filter((i) => i.id !== id),
@@ -29,8 +29,12 @@ const mock = () => {
   await p.click('.mic'); await p.waitForSelector('.nghe.listen'); await shot('2-nghe');
   await tap('hush'); await p.fill('[name=t]', 'gọi cho Lan'); await p.keyboard.press('Enter'); await p.waitForSelector('[data-do=yes]'); await shot('3-hoi-lai'); await tap('yes'); assert.equal((await last('confirm')).yes, true);
 
-  await p.click('[data-do="go tv"]'); await tap('find'); await p.waitForSelector('[data-do="pair 0"]'); await tap('pair 0'); await p.waitForSelector('.code'); await shot('4-ma');
-  await p.fill('.code', 'xxxxxx'); await p.keyboard.press('Enter'); await p.waitForSelector('#toast.on'); assert.equal(await p.innerText('#toast'), 'Mã chưa đúng');
+  await p.click('[data-do="go tv"]'); await p.evaluate(() => { NONE = true; S.ip = '192.168.1.8'; }); await tap('find'); await p.waitForFunction(() => /ba số đầu phải giống 192\.168\.1\./.test(document.querySelector('main').innerText)); await shot('4-khong-thay'); await p.evaluate(() => { NONE = false; });
+  await tap('find'); await p.waitForSelector('[data-do="pair 1"]'); await shot('4-tim-thay'); await tap('pair 1'); await p.waitForSelector('.dial'); assert(!/Chưa có Kiwi/.test(await text())); assert.equal((await last('tvPair')).host, '192.168.1.30'); await shot('4-samsung');
+  await p.evaluate(() => go('hengio')); assert(/TV Samsung chưa hẹn giờ được/.test(await text())); await p.evaluate(() => go('huongdan', 'samsung')); await shot('4-huongdan-samsung');
+  await p.evaluate(() => go('youtube')); assert(/cần mã YouTube/.test(await text())); await p.fill('[name=q]', 'bolero'); await p.keyboard.press('Enter'); await p.waitForFunction(() => /Chỉ mở được YouTube/.test(document.querySelector('#toast').textContent));
+  await p.evaluate(() => go('tv')); await tap('forget'); await tap('find'); await p.waitForSelector('[data-do="pair 0"]'); await tap('pair 0'); await p.waitForSelector('.code'); await shot('4-ma');
+  await p.fill('.code', 'xxxxxx'); await p.keyboard.press('Enter'); await p.waitForFunction(() => document.querySelector('#toast').textContent === 'Mã chưa đúng');
   await p.click('[data-do=find]'); await p.click('[data-do="pair 0"]'); await p.fill('.code', 'A1B2C3'); await p.keyboard.press('Enter'); await p.waitForSelector('.dial'); await shot('5-tv');
   await tap('key 24'); assert.equal((await last('tvKey')).code, 24);
   await tap('go huongdan tv'); await tap('share 1'); await p.waitForSelector('.url'); await shot('6-huongdan-tv'); await tap('kiwi'); await p.waitForFunction(() => MOCK.tvLinked); await p.waitForTimeout(60);

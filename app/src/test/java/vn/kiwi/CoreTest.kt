@@ -224,6 +224,62 @@ class CoreTest {
         assertEquals(listOf("tính năng 611", "kiwi://nhac", "phím 26/3", "pong 7").sorted(), got.sorted())
     }
 
+    /** Mạng đứng: nối được nhưng Google im. Mic chỉ mở sau câu chào, nên câu chào không được bắt người ta đợi mạng. */
+    @Test fun mangChamMicVanMo() {
+        val dead = java.net.ServerSocket(0); thread(isDaemon = true) { while (true) dead.accept() }
+        val prefs = Prefs(RuntimeEnvironment.getApplication()); prefs.set("gemini", "khoa")
+        val m = Mouth(RuntimeEnvironment.getApplication(), prefs, "ws://127.0.0.1:${dead.localPort}/ws"); val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        org.robolectric.Shadows.shadowOf(org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance()).onInitListener.onInit(android.speech.tts.TextToSpeech.SUCCESS); main.idle()
+        fun wait(f: (() -> Unit) -> Unit): Long { var end = 0L; val t = System.currentTimeMillis(); f { end = System.currentTimeMillis() }; while (end == 0L && System.currentTimeMillis() - t < 30_000) { Thread.sleep(50); main.idleFor(java.time.Duration.ofMillis(50)) }; return end - t }
+        m.warm(); val greet = wait { m.say("Dạ con nghe", quick = true, then = it) }; assertTrue("$greet", greet in 0..3000)
+        val reply = wait { m.say("Con tăng tiếng rồi ạ", then = it) }; assertTrue("$reply", reply in 0..6000)
+        var old = false; m.say("Dạ con nghe", quick = true) { old = true }; m.hush(); Thread.sleep(300); main.idleFor(java.time.Duration.ofSeconds(9)); assertFalse("đã bảo im thì không được mở mic", old); m.close()
+    }
+
+    /** Máy nghe thứ nhất bận, thứ hai đứng im, quay lại cái đầu thì nghe được; tin báo muộn không mở lại mic. */
+    @Test fun taiThuLai() {
+        val app = RuntimeEnvironment.getApplication(); val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()); val pm = org.robolectric.Shadows.shadowOf(app.packageManager)
+        fun later(ms: Long) = main.idleFor(java.time.Duration.ofMillis(ms))
+        fun mic() = org.robolectric.shadows.ShadowSpeechRecognizer.getLatestSpeechRecognizer().let { it to (org.robolectric.shadow.api.Shadow.extract(it) as org.robolectric.shadows.ShadowSpeechRecognizer) }
+        for (n in listOf("com.google.android.tts", "com.google.android.googlequicksearchbox")) android.content.ComponentName(n, "$n.Nghe").let { pm.addServiceIfNotPresent(it); pm.addIntentFilterForService(it, android.content.IntentFilter(android.speech.RecognitionService.SERVICE_INTERFACE)) }
+        assertEquals(listOf("com.google.android.googlequicksearchbox", "com.google.android.tts"), recognizersOf(app).map { it.packageName })
+        val got = ArrayList<String>(); val ear = Ear(app, {}, {})
+        fun listen() = ear.listen({ got += "nghe $it" }, { got += "lỗi $it" })
+        listen(); later(1); val a = mic(); a.second.triggerOnError(android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY); later(400); val b = mic(); assertNotSame(a.first, b.first)
+        later(5400); val c = mic(); assertNotSame(b.first, c.first); c.second.triggerOnReadyForSpeech(android.os.Bundle()); later(15_000)
+        c.second.triggerOnResults(android.os.Bundle().apply { putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("mở zalo")) }); later(30_000); assertEquals(listOf("nghe mở zalo"), got)
+        got.clear(); listen(); repeat(3) { later(1); mic().second.triggerOnError(android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY); later(400) }; assertEquals(listOf("lỗi 8"), got)
+        got.clear(); listen(); later(1); val d = mic(); d.second.triggerOnError(android.speech.SpeechRecognizer.ERROR_NO_MATCH); later(1); assertEquals(listOf("nghe null"), got)
+        got.clear(); listen(); later(1); val e = mic(); ear.stop(); runCatching { e.second.triggerOnError(android.speech.SpeechRecognizer.ERROR_CLIENT) }; later(30_000); assertSame(e.first, mic().first); assertTrue(got.isEmpty())
+    }
+
+    /** TV Samsung giả ở 127.0.0.77, đúng ba cổng thật: tìm ra, xin phép, nhớ mã, bấm phím, mở YouTube, tắt một lần chứ không bật ngược. */
+    @Test fun tvSamsung() {
+        val at = java.net.InetAddress.getByName("127.0.0.77"); val got = java.util.Collections.synchronizedList(ArrayList<String>()); var power = "on"; var answer = "ms.channel.connect"
+        fun http(port: Int, reply: (String, String) -> Pair<Int, String>) { val s = java.net.ServerSocket(port, 50, at); thread(isDaemon = true) { while (true) s.accept().use { c -> runCatching {
+            val i = c.inputStream.bufferedReader(); val first = i.readLine(); var n = 0; while (true) { val l = i.readLine(); if (l.isEmpty()) break; if (l.startsWith("Content-Length", true)) n = l.substringAfter(':').trim().toInt() }
+            val (code, body) = reply(first, String(CharArray(n) { i.read().toChar() })); c.outputStream.write("HTTP/1.1 $code x\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body".toByteArray()) } } } }
+        http(8001) { _, _ -> 200 to """{"device":{"id":"uuid:7","name":"[TV] Phong khach","modelName":"UA55","wifiMac":"a0:b1:c2:d3:e4:f5","TokenAuthSupport":"true","PowerState":"$power"},"type":"Samsung SmartTV"}""" }
+        http(8080) { l, b -> got += "$l $b"; 201 to "" }
+        val tls = (AtvId.create().context().serverSocketFactory.createServerSocket(8002, 50, at) as SSLServerSocket)
+        thread(isDaemon = true) { while (true) { val c = tls.accept(); thread(isDaemon = true) { c.use { runCatching {
+            val i = java.io.DataInputStream(c.inputStream); val h = StringBuilder(); while (!h.endsWith("\r\n\r\n")) h.append(i.read().toChar()); got += h.lineSequence().first().substringAfter("control")
+            fun send(t: String) { c.outputStream.write(byteArrayOf(0x81.toByte(), t.length.toByte()) + t.toByteArray()); c.outputStream.flush() }
+            c.outputStream.write("HTTP/1.1 101 x\r\n\r\n".toByteArray()); send("""{"event":"ed.edenTV.update"}"""); send("""{"event":"$answer","data":{"token":"123"}}""")
+            while (true) { i.readUnsignedByte(); val n = (i.readUnsignedByte() and 127).let { if (it == 126) i.readUnsignedShort() else it }; val m = ByteArray(4).also { i.readFully(it) }; val d = ByteArray(n).also { i.readFully(it) }
+                got += JSONObject(String(ByteArray(n) { (d[it].toInt() xor m[it % 4].toInt()).toByte() })).getJSONObject("params").getString("DataOfCmd") }
+        } } } } }
+        val f = Samsung.find("127.0.0.5").single { it.host == "127.0.0.77" }; assertEquals(listOf("127.0.0.77", "[TV] Phong khach", "UA55", true), listOf(f.host, f.name, f.model, f.on)); assertNull(Samsung.info("127.0.0.78"))
+        val prefs = Prefs(RuntimeEnvironment.getApplication()); val tv = Tv(RuntimeEnvironment.getApplication(), prefs)
+        answer = "ms.channel.unauthorized"; assertTrue(assertThrows(Tv.Off::class.java) { tv.pairSamsung(f.host) }.message!!.contains("không cho Kiwi")); assertFalse(tv.paired)
+        answer = "ms.channel.connect"; tv.pairSamsung(f.host); assertTrue(tv.paired && tv.samsung && !tv.linked); assertEquals("[TV] Phong khach", prefs.tvName)
+        tv.key(24, 2); Tv(RuntimeEnvironment.getApplication(), prefs).key(164); tv.video("abc12345678"); tv.video("")
+        assertTrue(tv.off()); power = "standby"; assertFalse(tv.off()); Thread.sleep(200)
+        assertEquals(listOf("?name=S2l3aQ%3D%3D HTTP/1.1", "?name=S2l3aQ%3D%3D HTTP/1.1", "KEY_VOLUP", "KEY_VOLUP", "?name=S2l3aQ%3D%3D&token=123 HTTP/1.1", "KEY_MUTE", "POST /ws/apps/YouTube HTTP/1.1 v=abc12345678", "POST /ws/apps/YouTube HTTP/1.1 ", "KEY_POWER"), got.toList())
+        prefs.tvHost = "127.0.0.78"; assertThrows(Tv.Off::class.java) { tv.off() } // địa chỉ đổi mà không tìm ra thì báo, không đứng máy
+        tv.forget(); assertFalse(tv.paired || tv.samsung); assertThrows(Tv.Off::class.java) { tv.key(24) }
+    }
+
     /** Đối chiếu với máy chủ dùng đúng định nghĩa của androidtvremote2; chỉ chạy khi đặt ATV_CODE. */
     @Test fun doiChieu() {
         val dir = System.getenv("ATV_DIR"); assumeTrue(dir != null)

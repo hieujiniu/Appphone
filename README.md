@@ -1,7 +1,7 @@
 # Kiwi
 
-Trợ lý giọng nói tiếng Việt cho điện thoại Android, kèm điều khiển TV Android và lời nhắc có hình trên TV.
-Một file cài `cai-dat/Kiwi.apk` dùng chung cho cả điện thoại và TV: máy nào mở thì tự hiện giao diện máy đó.
+Trợ lý giọng nói tiếng Việt cho điện thoại Android, kèm điều khiển TV Samsung, TV Android và lời nhắc có hình trên TV Android.
+Một file cài `cai-dat/Kiwi.apk` dùng chung cho cả điện thoại và TV Android: máy nào mở thì tự hiện giao diện máy đó.
 
 ## Cài trên điện thoại
 
@@ -14,11 +14,29 @@ Một file cài `cai-dat/Kiwi.apk` dùng chung cho cả điện thoại và TV: 
    - **Mã Gemini** (miễn phí, lấy ở aistudio.google.com/apikey) và **mã Groq** (dự phòng, console.groq.com/keys). Mã chỉ nằm trong điện thoại.
    - Quyền micro, danh bạ, gọi điện, tin nhắn, xem file. Bỏ qua quyền nào thì chỉ thiếu việc đó.
 
-## Cài trên TV
+## Nói mà Kiwi không nghe
 
-Điện thoại và TV phải chung Wi-Fi.
+Bấm nút bên hông hoặc nút mic trước, đợi màn hình hiện **đang nghe** rồi nói. Kiwi không tự bật khi gọi tên. Vẫn không nghe thì vào Cài đặt của điện thoại > Ứng dụng, cho **Kiwi** và ứng dụng **Google** quyền Micro.
 
-1. Trên điện thoại: **Cài đặt > Hướng dẫn cài > TV > Bật chia sẻ file cài**. Điện thoại hiện một địa chỉ, ví dụ `192.168.1.23:8080`. Để yên trang này.
+## TV Samsung (đời 2016 trở lên)
+
+Không cài gì trên TV, và cũng không cài được: TV Samsung không chạy file `.apk`.
+
+1. Bật TV, cho điện thoại và TV chung Wi-Fi.
+2. Trên điện thoại: **TV > Tìm TV**, bấm tên TV.
+3. TV hiện bảng hỏi thì dùng điều khiển của TV chọn **Cho phép**.
+
+Làm được: tăng giảm tiếng, chuyển kênh, các phím điều khiển, tắt TV, mở YouTube. Mở đúng bài trên YouTube thì cần mã YouTube trong **Cài đặt**. Muốn bật TV từ điện thoại thì trên TV bật **Bật nguồn bằng di động** (Power On with Mobile).
+
+Chưa làm được: hẹn giờ và hiện hình nhắc trên TV Samsung.
+
+Tìm không ra: xem địa chỉ IP của TV trong phần Mạng, ba số đầu phải giống của điện thoại. TV không hiện bảng hỏi: vào Quản lý thiết bị ngoài > Quản lý kết nối thiết bị trên TV, cho phép Kiwi.
+
+## Cài trên TV Android
+
+Dành cho TV Xiaomi, Sony, TCL... Điện thoại và TV phải chung Wi-Fi.
+
+1. Trên điện thoại: **Cài đặt > Hướng dẫn cài > TV Android > Bật chia sẻ file cài**. Điện thoại hiện một địa chỉ, ví dụ `192.168.1.23:8080`. Để yên trang này.
 2. Trên TV: mở trình duyệt (ví dụ Cốc Cốc), gõ đúng địa chỉ đó, bấm **Tải Kiwi**.
 3. TV hỏi thì cho phép trình duyệt cài ứng dụng không rõ nguồn gốc, quay lại chọn **Cài đặt**, rồi **Mở**. Để màn hình Kiwi TV mở.
 4. Trên điện thoại: **Kết nối TV**, chọn TV, nhập mã 6 ký tự hiện trên TV. Nếu bước **Nối với Kiwi TV** chưa có dấu tích thì bấm thêm **Nối Kiwi TV**.

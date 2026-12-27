@@ -12,18 +12,31 @@ import java.security.SecureRandom
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /** Phía điện thoại: tìm TV, ghép đôi, bấm phím và gửi lời hẹn sang Kiwi TV. Mọi hàm đều chờ mạng, không gọi từ luồng giao diện. */
 class Tv(private val ctx: Context, private val prefs: Prefs) {
-    class Found(val name: String, val host: String)
+    class Found(val name: String, val host: String, val samsung: Boolean = false, val note: String = host)
     class Off(msg: String) : IOException(msg)
 
     private var pairing: AtvPairing? = null
     private var pairingWith: Found? = null
     private var live: AtvRemote? = null
+    private var tizen: Samsung? = null
 
-    val paired get() = prefs.tvId != null && prefs.tvHost.isNotEmpty()
+    /** Đang nối với TV Samsung: điều khiển thẳng, không có Kiwi TV. */
+    val samsung get() = prefs.get("samsung").isNotEmpty()
+    val paired get() = prefs.tvHost.isNotEmpty() && (samsung || prefs.tvId != null)
     val linked get() = paired && prefs.tvSecret.isNotEmpty()
+
+    /** Tìm cùng lúc cả hai loại TV. */
+    fun findAll(): List<Found> {
+        var samsung = emptyList<Samsung.Info>()
+        val t = thread { samsung = Samsung.find() }
+        val android = find()
+        t.join()
+        return android + samsung.map { Found(it.name, it.host, true, "Samsung ${it.model}, ${it.host}") }
+    }
 
     @Suppress("DEPRECATION") // resolveService: cách mới chỉ có từ Android 14
     fun find(ms: Long = 4000, until: String? = null): List<Found> {
@@ -62,14 +75,24 @@ class Tv(private val ctx: Context, private val prefs: Prefs) {
         pairingWith = f
     }
 
+    /** Đợi tới khi người nhà bấm Cho phép trên TV. */
+    fun pairSamsung(host: String) {
+        val i = Samsung.info(host) ?: throw Off("Không thấy TV trong mạng Wi-Fi")
+        val s = try { Samsung(host, "", 40_000) } catch (e: Off) { throw e } catch (e: Exception) { throw Off("TV không cho kết nối: ${e.message}") }
+        forget()
+        tizen = s
+        prefs.tvName = i.name; prefs.tvHost = host
+        prefs.set("samsung", JSONObject().put("id", i.id).put("mac", i.mac).put("token", s.token).toString())
+    }
+
     fun pairFinish(code: String) {
         val p = pairing ?: throw Off("Chưa có mã trên TV")
         try { p.finish(code) } finally { p.close(); pairing = null }
-        prefs.tvName = pairingWith!!.name; prefs.tvHost = pairingWith!!.host; prefs.tvSecret = ""
-        live?.close(); live = null
+        prefs.tvName = pairingWith!!.name; prefs.tvHost = pairingWith!!.host; prefs.tvSecret = ""; prefs.set("samsung", "")
+        live?.close(); live = null; tizen?.close(); tizen = null
     }
 
-    fun forget() { live?.close(); live = null; prefs.tvHost = ""; prefs.tvName = ""; prefs.tvSecret = ""; prefs.tvId = null }
+    fun forget() { live?.close(); live = null; tizen?.close(); tizen = null; prefs.set("samsung", ""); prefs.tvHost = ""; prefs.tvName = ""; prefs.tvSecret = ""; prefs.tvId = null }
 
     /** TV hay đổi địa chỉ khi bật lại bộ phát Wi-Fi, nên lỗi thì tìm lại theo tên. */
     @Synchronized private fun remote(): AtvRemote {
@@ -86,11 +109,32 @@ class Tv(private val ctx: Context, private val prefs: Prefs) {
 
     private fun <T> run(f: (AtvRemote) -> T): T = try { f(remote()) } catch (e: Off) { throw e } catch (_: IOException) { live?.close(); f(remote()) }
 
-    fun key(code: Int, n: Int = 1) = repeat(n.coerceIn(1, 20)) { if (it > 0) Thread.sleep(120); run { r -> r.key(code) } }
+    /** TV Samsung đang nối, tìm lại theo số máy nếu địa chỉ đã đổi. */
+    private fun samsungNow(): Samsung.Info {
+        val id = JSONObject(prefs.get("samsung")).getString("id")
+        return Samsung.info(prefs.tvHost)?.takeIf { it.id == id } ?: Samsung.find().firstOrNull { it.id == id }?.also { prefs.tvHost = it.host }
+            ?: throw Off("Không thấy TV trong mạng Wi-Fi, TV đang bật thì kiểm tra lại Wi-Fi")
+    }
+
+    @Synchronized private fun samsungKey(code: Int) {
+        tizen?.takeIf { it.fresh }?.let { try { return it.key(code) } catch (_: IOException) {} }
+        tizen?.close(); tizen = null
+        val saved = JSONObject(prefs.get("samsung"))
+        // Nút nguồn lúc TV đã tắt hẳn: không còn ai nghe điều khiển, phải đánh thức.
+        if (code == AtvRemote.POWER && Samsung.info(prefs.tvHost) == null) return Samsung.wake(saved.optString("mac"))
+        val s = try { Samsung(samsungNow().host, saved.optString("token")) } catch (e: Off) { throw e } catch (_: Exception) { throw Off("TV không cho kết nối, ngắt rồi nối lại TV giúp con") }
+        tizen = s
+        prefs.set("samsung", saved.put("token", s.token).toString())
+        s.key(code)
+    }
+
+    fun key(code: Int, n: Int = 1) = repeat(n.coerceIn(1, 20)) { if (it > 0) Thread.sleep(if (samsung) 250 else 120); if (samsung) samsungKey(code) else run { r -> r.key(code) } }
     fun link(url: String) = run { it.link(url) }
+    /** Mở video YouTube, [id] rỗng thì chỉ mở YouTube. */
+    fun video(id: String) = if (samsung) Samsung.youtube(samsungNow().host, id) else link("https://www.youtube.com/" + if (id.isEmpty()) "" else "watch?v=$id")
 
     /** Tắt hẳn chứ không bật ngược: nút nguồn là nút bật/tắt nên phải biết TV đang bật. */
-    fun off(): Boolean = run { r -> r.on.also { if (it) r.key(AtvRemote.POWER) } }
+    fun off(): Boolean = if (samsung) samsungNow().on.also { if (it) samsungKey(AtvRemote.POWER) } else run { r -> r.on.also { if (it) r.key(AtvRemote.POWER) } }
 
     // ---- Kiwi TV (app cài trên TV)
 
