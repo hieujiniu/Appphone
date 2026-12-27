@@ -46,6 +46,7 @@ open class KiwiActivity : Activity() {
         super.onCreate(b)
         if (isTv(this)) { startActivity(Intent(this, TvActivity::class.java)); finish(); return }
         prefs = Prefs(this); phone = Phone(this); mouth = Mouth(this, prefs); tv = Tv(this, prefs); remind = Remind(prefs, tv, mouth); talk = Talk(this)
+        pool.execute { Clock.tick(this) } // app bị buộc dừng thì chuông hẹn mất, nên mở app là đặt lại
         web = WebView(this).apply {
             setBackgroundColor(DARK)
             settings.javaScriptEnabled = true
@@ -153,7 +154,7 @@ open class KiwiActivity : Activity() {
                 runOnUiThread { web.keepScreenOn = x.getBoolean("on") } // máy ngủ thì TV tải dở dang
                 if (!x.getBoolean("on")) return null
                 val ip = myIp() ?: throw Tv.Off("Điện thoại chưa vào Wi-Fi")
-                share = MiniHttp(SHARE_PORT) { r -> if (r.path.endsWith(".apk")) Res(200, "application/vnd.android.package-archive", file = File(applicationInfo.sourceDir)) else Res(200, "text/html; charset=utf-8", assets.open("ui/tai.html").readBytes()) }
+                share = MiniHttp(SHARE_PORT) { r -> if (r.path.endsWith(".apk")) Res(200, "application/vnd.android.package-archive", file = File(applicationInfo.sourceDir), more = mapOf("Content-Disposition" to "attachment; filename=\"Kiwi.apk\"")) else Res(200, "text/html; charset=utf-8", assets.open("ui/tai.html").readBytes()) }
                 return "http://$ip:$SHARE_PORT"
             }
             else -> throw Tv.Off("Lệnh lạ: $m")

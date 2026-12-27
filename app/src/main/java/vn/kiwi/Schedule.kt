@@ -16,6 +16,12 @@ object Schedule {
         i.optBoolean("on") && (if (i.optBoolean("daily")) atClock(i.optString("time"), to) else i.optLong("at")).let { it != null && it > from && it <= to }
     }
 
+    /** Giờ gần nhất sau [now] trong các lời hẹn đang bật, null nếu không có. */
+    fun soonest(items: JSONArray, now: Long): Long? = list(items).filter { it.optBoolean("on") }
+        .mapNotNull { i -> if (i.optBoolean("daily")) next(i.optString("time"), now) else i.optLong("at").takeIf { it > now } }.minOrNull()
+
+    fun secs(i: JSONObject) = i.optInt("secs", 10).coerceIn(5, 600)
+
     /** Mốc HH:mm trong ngày của [day], null nếu giờ sai. */
     fun atClock(time: String, day: Long): Long? {
         val m = Regex("([01]?\\d|2[0-3]):([0-5]\\d)").matchEntire(time) ?: return null

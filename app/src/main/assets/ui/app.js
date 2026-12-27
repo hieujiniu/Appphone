@@ -108,7 +108,7 @@ ${V.tvs ? V.tvs.length ? `<div class="rows">${V.tvs.map((t, n) => `<button data-
 : `<p>Chưa thấy TV nào. Kiwi tìm được TV Samsung đời 2016 trở lên và TV Android. Kiểm tra TV đang bật rồi tìm lại.</p>${S.ip ? `<p class="mute">Điện thoại đang ở địa chỉ ${esc(S.ip)}. Trên TV, vào phần Mạng xem địa chỉ IP: ba số đầu phải giống ${esc(S.ip.split('.').slice(0, 3).join('.'))}. Khác là TV đang ở mạng khác, hoặc điện thoại đang ở Wi-Fi khách.</p>` : '<p class="mute">Điện thoại chưa vào Wi-Fi.</p>'}` : ''}`}</div>`,
 
   hengio: () => `<div class="pad">${head('Hẹn giờ TV')}
-${S.samsung ? '<p><b>TV Samsung chưa hẹn giờ được.</b> Phần này đang chạy nhờ Kiwi cài trên TV Android, mà TV Samsung không cài được.</p>' : S.tvLinked ? '' : `<button class="note" data-do="go huongdan tv"><span class="grow"><b>Cần cài Kiwi trên TV trước</b><small>Bấm vào đây để xem cách cài</small></span>${ic('right')}</button>`}
+${S.samsung ? '<p class="mute">Tới giờ hẹn, điện thoại phải còn pin, ở nhà và chung Wi-Fi với TV. TV đang tắt thì bỏ qua lần đó.</p>' : S.tvLinked ? '' : S.tvName ? `<button class="note" data-do="go huongdan tv"><span class="grow"><b>Cần cài Kiwi trên TV trước</b><small>Bấm vào đây để xem cách cài</small></span>${ic('right')}</button>` : `<button class="note" data-do="go tv"><span class="grow"><b>Cần kết nối TV trước</b><small>Bấm vào đây để tìm TV</small></span>${ic('right')}</button>`}
 <section><div class="screen"><div>${S.photo ? `<img alt="Hình ${esc(S.who)}" src="img/photo?${S.photo}">` : `Hình ${esc(S.who)}`}<p id="line">${esc(V.text || S.remind)}</p></div></div>
 <div class="two">${btn('pick photo', S.photo ? 'Đổi hình' : 'Chọn hình', S.photo ? '' : 'gold')}${btn('try', V.busy || 'Chiếu thử', '', V.busy ? '' : 'play')}</div></section>
 <section><h2>${esc(S.who)} nói gì?</h2>
@@ -119,7 +119,7 @@ ${V.voice === 'rec' ? `<div class="two">${btn('rec', V.rec ? 'Dừng ghi' : S.re
 <section><h2>Khi nào hiện lên?</h2>${seg('mode', [['clock', 'Đúng giờ'], ['wait', 'Sau số phút']], 'Cách hẹn')}
 ${V.mode === 'clock' ? `<div class="two"><input class="field" type="time" data-v="time" aria-label="Giờ hiện lên" value="${V.time}"><button class="btn" data-do="daily" aria-pressed="${V.daily}">${V.daily ? 'Hằng ngày' : 'Một lần'}</button></div>` : step('min', 'phút nữa', 5)}</section>
 <section><h2>Rồi tắt TV sau</h2>${step('secs', 'giây', 5)}<button class="btn gold big" style="margin-top:8px" data-do="add" ${V.busy ? 'disabled' : ''}>${V.busy || 'Đặt hẹn'}</button></section>
-<section><h2>Đã hẹn</h2>${S.items.length ? `<div class="rows">${[...S.items].sort((a, b) => a.time.localeCompare(b.time)).map((i) => `<div><span class="time">${esc(i.time)}</span><span class="grow"><b>${esc(i.text)}</b><small>${i.daily ? 'Hằng ngày' : 'Một lần'}, ${+i.secs} giây</small></span>${sw(`on ${i.id} ${i.on ? 0 : 1}`, i.on, i.text)}<button class="ibtn bare" style="margin-right:-12px" data-do="del ${esc(i.id)}" aria-label="Xoá ${esc(i.text)}">${ic('x', 20)}</button></div>`).join('')}</div>` : '<p class="mute">Chưa có lời hẹn nào.</p>'}</section></div>`,
+<section><h2>Đã hẹn</h2>${S.items.length ? `<div class="rows">${[...S.items].sort((a, b) => a.time.localeCompare(b.time)).map((i) => `<div style="flex-wrap:wrap;row-gap:4px"><span class="time">${esc(i.time)}</span><span class="grow"><b>${esc(i.text)}</b><small>${i.daily ? 'Hằng ngày' : 'Một lần'}, ${+i.secs} giây</small></span>${sw(`on ${i.id} ${i.on ? 0 : 1}`, i.on, i.text)}<button class="ibtn bare" style="margin-right:-12px" data-do="del ${esc(i.id)}" aria-label="Xoá ${esc(i.text)}">${ic('x', 20)}</button>${i.last ? `<p class="mute" style="width:100%;font-size:14px">Lần trước: ${esc(i.last)}</p>` : ''}</div>`).join('')}</div>` : '<p class="mute">Chưa có lời hẹn nào.</p>'}</section></div>`,
 
   caidat: () => `<div class="pad">${head('Cài đặt')}
 <section style="flex-direction:row;align-items:center;gap:18px"><span style="width:92px;height:92px;display:block">${face().replace('class="face"', 'class="face" style="width:92px;height:92px"')}</span><span class="grow" style="display:flex;flex-direction:column;gap:9px;align-items:flex-start"><span>“${esc(S.open)} ${esc(S.me)} nghe, ${esc(S.you)} ơi”</span><span style="display:flex;gap:9px">${btn('pick face', 'Đổi hình Kiwi', 'gold')}${S.face ? btn('faceReset', 'Bỏ') : ''}</span></span></section>
@@ -156,6 +156,7 @@ ${seg('guide', [['phone', 'Điện thoại'], ['samsung', 'TV Samsung'], ['tv', 
       li(S.samsung, 'Không phải cài gì trên TV', 'TV Samsung không cài được file Kiwi và cũng không cần. Chỉ cần TV đời 2016 trở lên, đang bật, dùng chung Wi-Fi với điện thoại.'),
       li(S.samsung, 'Kết nối TV', 'Bấm nút dưới, bấm Tìm TV rồi bấm tên TV. TV hiện bảng hỏi thì dùng điều khiển của TV chọn Cho phép (Allow).', btn('go tv', 'Kết nối TV', 'gold', 'tv')),
       li(S.samsung, 'TV không hiện bảng hỏi', 'Trên TV vào Cài đặt, tìm Quản lý thiết bị ngoài (External Device Manager), Quản lý kết nối thiết bị (Device Connection Manager), mở phần thông báo truy cập và cho phép Kiwi. Rồi bấm lại tên TV.'),
+      li(false, `Hẹn giờ hiện hình ${esc(S.who)}`, `Vào Hẹn giờ, chọn hình rồi bấm Chiếu thử. Lần đầu TV có thể hỏi, dùng điều khiển của TV chọn Cho phép. Hình hiện, giọng nói lặp lại, hết giờ TV tự tắt là xong, sau đó đặt giờ. Điện thoại giữ giờ cho TV, nên tới giờ điện thoại phải còn pin, ở nhà và chung Wi-Fi với TV; máy đang khoá vẫn chạy. Để máy không tự cho Kiwi ngủ: Cài đặt của điện thoại, Ứng dụng, Kiwi, Pin, chọn Không hạn chế (Unrestricted).`, btn('go hengio', 'Mở Hẹn giờ')),
       li(false, 'Bật TV từ điện thoại', 'Trên TV vào Cài đặt, phần Mạng, mục Cài đặt chuyên gia, bật Bật nguồn bằng di động (Power On with Mobile). Không bật mục này thì Kiwi chỉ tắt được TV.'),
       li(S.has_youtube, 'Mở đúng bài trên YouTube', 'Cần mã YouTube trong Cài đặt. Chưa có mã thì Kiwi chỉ mở được YouTube trên TV.', btn('go caidat', 'Mở Cài đặt')),
     ].join('') : [
@@ -199,7 +200,7 @@ function go(p, rest = '') {
   page = p; V.hint = rest;
   if (p === 'huongdan' && rest) V.guide = rest;
   if (p === 'nghe') { V.talk = { phase: 'speak' }; native('start'); }
-  if (p === 'hengio' && S.tvLinked) native('items').then((i) => { S.items = i; if (page === 'hengio') draw(); }).catch(() => {});
+  if (p === 'hengio' && (S.tvLinked || S.samsung)) native('items').then((i) => { S.items = i; if (page === 'hengio') draw(); }).catch(() => {});
   draw();
 }
 
@@ -223,7 +224,7 @@ const DO = {
   daily: () => { V.daily = !V.daily; draw(); },
   rec: async () => { if (V.rec) { V.rec = false; S = await native('recStop'); } else { await native('recStart'); V.rec = true; } draw(); },
   recPlay: () => native('recPlay'),
-  try: () => busy('Đang gửi…', async () => { await native('itemShow', plan()); toast(`TV sẽ tắt sau ${V.secs} giây`); }),
+  try: () => busy(S.samsung ? 'Đang dựng hình…' : 'Đang gửi…', async () => { await native('itemShow', plan()); toast(`TV sẽ tắt sau ${V.secs} giây`); }),
   add: () => busy('Đang gửi…', async () => {
     await native('itemAdd', { ...plan(), ...(V.mode === 'wait' ? { min: V.min } : { time: V.time, daily: V.daily }) });
     V.text = ''; S = await native('state'); toast(`${S.open}, ${S.me} đặt hẹn rồi ạ`);

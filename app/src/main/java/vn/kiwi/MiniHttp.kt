@@ -11,9 +11,9 @@ import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
 class Req(val method: String, val path: String, val headers: Map<String, String>, val body: ByteArray, val from: String)
-class Res(val code: Int, val type: String = "application/json", val body: ByteArray = ByteArray(0), val file: File? = null)
+class Res(val code: Int, val type: String = "application/json", val body: ByteArray = ByteArray(0), val file: File? = null, val more: Map<String, String> = emptyMap())
 
-/** Máy chủ HTTP nhỏ cho mạng Wi-Fi trong nhà: Kiwi TV nhận lệnh, điện thoại chia sẻ file cài. */
+/** Máy chủ HTTP nhỏ cho mạng Wi-Fi trong nhà: Kiwi TV nhận lệnh, điện thoại chia sẻ file cài và video lời nhắc. */
 class MiniHttp(port: Int, private val handle: (Req) -> Res) : Closeable {
     private val server = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(port)) }
     val port: Int get() = server.localPort
@@ -56,11 +56,24 @@ class MiniHttp(port: Int, private val handle: (Req) -> Res) : Closeable {
             while (at < n) { val r = s.read(body, at, n - at); if (r < 0) return; at += r }
             try { handle(Req(first[0], first[1], h, body, c.inetAddress.hostAddress ?: "")) } catch (e: Exception) { Res(500, "text/plain", (e.message ?: "lỗi").toByteArray()) }
         }
-        val len = res.file?.length() ?: res.body.size.toLong()
+        val all = res.file?.length() ?: res.body.size.toLong()
+        // TV Samsung đọc video theo từng khúc (Range), khúc cuối trước rồi mới tới khúc đầu.
+        val part = res.file?.let { Regex("bytes=(\\d{1,15})-(\\d{0,15})").matchEntire(h["range"] ?: "") }?.groupValues
+        val from = part?.get(1)?.toLong() ?: 0
+        val to = minOf(part?.get(2)?.toLongOrNull() ?: Long.MAX_VALUE, all - 1)
+        val miss = part != null && from > to
+        val len = if (miss) 0 else to - from + 1
         val out = c.getOutputStream()
-        val name = if (res.file != null) "Content-Disposition: attachment; filename=\"Kiwi.apk\"\r\n" else ""
-        out.write("HTTP/1.1 ${res.code} Kiwi\r\nContent-Type: ${res.type}\r\nContent-Length: $len\r\n${name}Connection: close\r\n\r\n".toByteArray())
-        if (first[0] != "HEAD") res.file?.inputStream()?.use { it.copyTo(out) } ?: out.write(res.body)
+        val head = StringBuilder("HTTP/1.1 ${if (miss) 416 else if (part != null) 206 else res.code} Kiwi\r\nContent-Type: ${res.type}\r\nContent-Length: $len\r\nConnection: close\r\n")
+        if (res.file != null) head.append("Accept-Ranges: bytes\r\n")
+        if (part != null) head.append("Content-Range: bytes ${if (miss) "*" else "$from-$to"}/$all\r\n")
+        res.more.forEach { (k, v) -> head.append("$k: $v\r\n") }
+        out.write(head.append("\r\n").toString().toByteArray())
+        if (first[0] != "HEAD" && !miss) if (res.file == null) out.write(res.body) else java.io.RandomAccessFile(res.file, "r").use { f ->
+            f.seek(from)
+            val b = ByteArray(65536); var left = len
+            while (left > 0) { val r = f.read(b, 0, minOf(left, b.size.toLong()).toInt()); if (r < 0) break; out.write(b, 0, r); left -= r }
+        }
         out.flush()
     }
 

@@ -30,6 +30,8 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import org.json.JSONObject
+import java.io.File
 import kotlin.math.ceil
 
 const val INK = 0xFFF6EACB.toInt()
@@ -38,8 +40,8 @@ const val GOLD = 0xFFF3DD98.toInt()
 const val DARK = 0xFF0A0907.toInt()
 private val METAL = intArrayOf(0xFFB98E37.toInt(), 0xFFEBCF80.toInt(), 0xFFFFF6D0.toInt(), 0xFFDDB650.toInt(), 0xFFB88C33.toInt(), 0xFFF3DD98.toInt())
 
-private fun Activity.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-private fun Activity.text(s: String, size: Int, color: Int = INK, font: String = "Regular") = TextView(this).apply {
+private fun Context.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+private fun Context.text(s: String, size: Int, color: Int = INK, font: String = "Regular") = TextView(this).apply {
     text = s; textSize = size.toFloat(); setTextColor(color); includeFontPadding = false; setLineSpacing(0f, 1.15f)
     typeface = Typeface.createFromAsset(assets, "ui/fonts/$font.ttf")
 }
@@ -131,38 +133,51 @@ private class Ring(c: Context) : View(c) {
     }
 }
 
-/** Hình lớn, lời nhắc, giọng nói lặp lại và đếm ngược tới lúc tắt TV. */
+/** Màn hình nhắc: hình lớn, lời nhắc và vòng đếm ngược. TV Android hiện thẳng, còn cho TV Samsung thì điện thoại vẽ thành video. */
+class Board(c: Context, photo: File, item: JSONObject) : FrameLayout(c) {
+    private val total = Schedule.secs(item) * 1000f
+    private val ring = Ring(c)
+    private val num = c.text("", 48, 0xFFFFF6D0.toInt(), "SemiBold").apply { gravity = Gravity.CENTER }
+
+    init {
+        val dp = c::dp
+        setBackgroundColor(DARK)
+        val pic = BitmapFactory.decodeFile(photo.path)
+        addView(ImageView(c).apply { scaleType = when { pic == null -> ImageView.ScaleType.CENTER; pic.height > pic.width -> ImageView.ScaleType.FIT_CENTER /* hình dọc mà cắt thì mất mặt */; else -> ImageView.ScaleType.CENTER_CROP }; if (pic != null) setImageBitmap(pic) else setImageResource(R.drawable.kiwi) }, MATCH_PARENT, MATCH_PARENT)
+        addView(View(c).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.TRANSPARENT, 0xE00A0907.toInt(), DARK)) }, LayoutParams(MATCH_PARENT, dp(260), Gravity.BOTTOM))
+        val row = LinearLayout(c).apply { gravity = Gravity.BOTTOM; setPadding(dp(40), 0, dp(40), dp(32)) }
+        val words = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        words.addView(c.text(item.optString("who").ifEmpty { "Kiwi" } + " đang nói", 18, GOLD, "Medium"))
+        words.addView(c.text(item.optString("text"), if (item.optString("text").length > 40) 34 else 46, 0xFFFFF8E1.toInt(), "Bold").apply { maxLines = 3 }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        row.addView(words, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = dp(32) })
+        val dial = FrameLayout(c).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xE60A0907.toInt()) } }
+        dial.addView(ring, MATCH_PARENT, MATCH_PARENT)
+        dial.addView(LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            addView(c.text("Tắt sau", 14, MUTE).apply { gravity = Gravity.CENTER }); addView(num); addView(c.text("giây", 14, MUTE).apply { gravity = Gravity.CENTER })
+        }, MATCH_PARENT, MATCH_PARENT)
+        row.addView(dial, dp(128), dp(128))
+        addView(row, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+    }
+
+    /** Còn [ms] mili giây nữa TV tắt. */
+    fun left(ms: Long) { num.text = ceil(ms / 1000.0).toInt().toString(); ring.part = ms / total }
+}
+
+/** Hiện màn hình nhắc trên TV Android, giọng nói lặp lại tới lúc tắt TV. */
 class ReminderActivity : Activity() {
     private val h = Handler(Looper.getMainLooper())
     private var player: MediaPlayer? = null
     private var focus: AudioFocusRequest? = null
-    private lateinit var ring: Ring
-    private lateinit var num: TextView
+    private lateinit var board: Board
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         val item = Showing.item ?: return finish()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val st = TvStore(this)
-        val root = FrameLayout(this).apply { setBackgroundColor(DARK) }
-        val pic = BitmapFactory.decodeFile(st.photo.path)
-        root.addView(ImageView(this).apply { scaleType = when { pic == null -> ImageView.ScaleType.CENTER; pic.height > pic.width -> ImageView.ScaleType.FIT_CENTER /* hình dọc mà cắt thì mất mặt */; else -> ImageView.ScaleType.CENTER_CROP }; if (pic != null) setImageBitmap(pic) else setImageResource(R.drawable.kiwi) }, MATCH_PARENT, MATCH_PARENT)
-        root.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.TRANSPARENT, 0xE00A0907.toInt(), DARK)) }, FrameLayout.LayoutParams(MATCH_PARENT, dp(260), Gravity.BOTTOM))
-        val row = LinearLayout(this).apply { gravity = Gravity.BOTTOM; setPadding(dp(40), 0, dp(40), dp(32)) }
-        val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        words.addView(text(item.optString("who").ifEmpty { "Kiwi" } + " đang nói", 18, GOLD, "Medium"))
-        words.addView(text(item.optString("text"), if (item.optString("text").length > 40) 34 else 46, 0xFFFFF8E1.toInt(), "Bold").apply { maxLines = 3 }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
-        row.addView(words, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = dp(32) })
-        val dial = FrameLayout(this).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xE60A0907.toInt()) } }
-        ring = Ring(this); num = text("", 48, 0xFFFFF6D0.toInt(), "SemiBold").apply { gravity = Gravity.CENTER }
-        dial.addView(ring, MATCH_PARENT, MATCH_PARENT)
-        dial.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            addView(text("Tắt sau", 14, MUTE).apply { gravity = Gravity.CENTER }); addView(num); addView(text("giây", 14, MUTE).apply { gravity = Gravity.CENTER })
-        }, MATCH_PARENT, MATCH_PARENT)
-        row.addView(dial, dp(128), dp(128))
-        root.addView(row, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
-        setContentView(root)
+        board = Board(this, st.photo, item)
+        setContentView(board)
         tick.run()
         speak(st, item.optString("id"))
     }
@@ -178,10 +193,7 @@ class ReminderActivity : Activity() {
     private val tick = object : Runnable {
         override fun run() {
             val i = Showing.item ?: return finish()
-            val total = i.optInt("secs", 10).coerceIn(5, 600) * 1000L
-            val left = if (Showing.endsAt == 0L) total else (Showing.endsAt - System.currentTimeMillis()).coerceAtLeast(0)
-            num.text = ceil(left / 1000.0).toInt().toString()
-            ring.part = left.toFloat() / total
+            board.left(if (Showing.endsAt == 0L) Schedule.secs(i) * 1000L else (Showing.endsAt - System.currentTimeMillis()).coerceAtLeast(0))
             h.postDelayed(this, 50)
         }
     }

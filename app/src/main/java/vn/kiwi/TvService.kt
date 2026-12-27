@@ -104,7 +104,7 @@ class TvService : Service() {
     }
 
     private fun run(i: JSONObject) {
-        val ms = i.optInt("secs", 10).coerceIn(5, 600) * 1000L
+        val ms = Schedule.secs(i) * 1000L
         // Đi qua cổng điều khiển từ xa để mở màn hình nhắc đè lên app khác mà không cần quyền "hiện trên cùng".
         runCatching { command { it.link("kiwi://nhac") } }
         waitFor(6000) { Showing.visible }
@@ -177,8 +177,9 @@ class TvApi(private val store: TvStore, private val show: (JSONObject) -> Boolea
     private fun ok(j: JSONObject) = Res(200, body = j.toString().toByteArray())
 }
 
+/** Máy vừa bật, Kiwi vừa cập nhật, hoặc trên điện thoại là tới giờ hẹn. */
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(c: Context, i: Intent) { if (isTv(c)) TvService.start(c) }
+    override fun onReceive(c: Context, i: Intent) { if (isTv(c)) TvService.start(c) else Clock.tick(c) }
 }
 
 fun isTv(c: Context) = c.packageManager.hasSystemFeature("android.software.leanback") || c.packageManager.hasSystemFeature("android.hardware.type.television")

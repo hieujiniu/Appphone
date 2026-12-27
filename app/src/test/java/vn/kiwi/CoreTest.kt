@@ -280,6 +280,75 @@ class CoreTest {
         tv.forget(); assertFalse(tv.paired || tv.samsung); assertThrows(Tv.Off::class.java) { tv.key(24) }
     }
 
+    /** Phần chiếu hình của TV Samsung giả ở 127.0.0.78: hỏi đường, gửi đúng khuôn, đợi tới lúc chiếu thật. */
+    @Test fun chieuLenSamsung() {
+        val got = java.util.Collections.synchronizedList(ArrayList<String>()); var refuse = false; var plays = 0
+        val s = java.net.ServerSocket(9197, 50, java.net.InetAddress.getByName("127.0.0.78")); thread(isDaemon = true) { while (true) s.accept().use { c -> runCatching {
+            val i = c.inputStream.bufferedReader(); val first = i.readLine(); var n = 0; var act = ""
+            while (true) { val l = i.readLine(); if (l.isEmpty()) break; if (l.startsWith("Content-Length", true)) n = l.substringAfter(':').trim().toInt(); if (l.startsWith("SOAPACTION", true)) act = l.substringAfter(':').trim() }
+            val body = String(CharArray(n) { i.read().toChar() }); got += "$first $act"
+            val (code, out) = when {
+                first.startsWith("GET /dmr") -> 200 to "<service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType><controlURL>/khac</controlURL></service><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>/smp_1</controlURL></service>"
+                act.contains("#Stop") -> 500 to "<errorCode>701</errorCode>"
+                act.contains("#SetAV") -> { got += body; if (refuse) 500 to "<errorCode>716</errorCode>" else 200 to "" }
+                act.contains("#Play") -> { plays++; 200 to "" }
+                else -> 200 to "<CurrentTransportState>${if (plays < 2) "STOPPED" else "PLAYING"}</CurrentTransportState>"
+            }
+            c.outputStream.write("HTTP/1.1 $code x\r\nContent-Length: ${out.length}\r\nConnection: close\r\n\r\n$out".toByteArray()) } } }
+        Samsung.play("127.0.0.78", "http://1.2.3.4:5/a.mp4?x=1&y=2"); assertEquals("TV chưa chiếu thì bấm lại", 2, plays)
+        assertEquals(listOf("GET /dmr HTTP/1.1 ", "POST /smp_1 HTTP/1.1 \"urn:schemas-upnp-org:service:AVTransport:1#Stop\"", "POST /smp_1 HTTP/1.1 \"urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI\""), got.take(3))
+        val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder(); val set = doc.parse(got[3].byteInputStream()).getElementsByTagName("u:SetAVTransportURI").item(0).childNodes
+        assertEquals(listOf("InstanceID", "CurrentURI", "CurrentURIMetaData"), (0 until set.length).map { set.item(it).nodeName }); assertEquals("http://1.2.3.4:5/a.mp4?x=1&y=2", set.item(1).textContent)
+        assertEquals("http://1.2.3.4:5/a.mp4?x=1&y=2", doc.parse(set.item(2).textContent.byteInputStream()).getElementsByTagName("res").item(0).textContent)
+        refuse = true; assertTrue(assertThrows(Tv.Off::class.java) { Samsung.play("127.0.0.78", "http://1.2.3.4:5/a.mp4") }.message!!.contains("mã 716")); s.close()
+        assertTrue(assertThrows(Tv.Off::class.java) { Samsung.play("127.0.0.78", "http://1.2.3.4:5/a.mp4") }.message!!.contains("Không gọi được"))
+    }
+
+    /** TV đọc video từng khúc, hỏi trước bằng HEAD. */
+    @Test fun phucVuTungKhuc() {
+        val f = File.createTempFile("phim", ".mp4").apply { writeBytes(ByteArray(200_000) { it.toByte() }) }
+        MiniHttp(0) { if (it.path == "/a") Res(200, "video/mp4", file = f, more = Samsung.DLNA) else Res(404) }.use { s ->
+            fun get(range: String?, method: String = "GET", path: String = "/a") = (URL("http://127.0.0.1:${s.port}$path").openConnection() as HttpURLConnection).apply { requestMethod = method; range?.let { setRequestProperty("Range", it) } }
+            get(null).let { assertEquals(200, it.responseCode); assertArrayEquals(f.readBytes(), it.inputStream.readBytes()); assertEquals("Streaming", it.getHeaderField("transferMode.dlna.org")); assertEquals("bytes", it.getHeaderField("Accept-Ranges")) }
+            get("bytes=199990-").let { assertEquals(206, it.responseCode); assertEquals("bytes 199990-199999/200000", it.getHeaderField("Content-Range")); assertArrayEquals(f.readBytes().copyOfRange(199_990, 200_000), it.inputStream.readBytes()) }
+            get("bytes=100-70000").let { assertArrayEquals(f.readBytes().copyOfRange(100, 70_001), it.inputStream.readBytes()) }
+            get("bytes=0-999999").let { assertEquals("bytes 0-199999/200000", it.getHeaderField("Content-Range")) }
+            get("bytes=200000-").let { assertEquals(416, it.responseCode); assertEquals("bytes */200000", it.getHeaderField("Content-Range")) }
+            get(null, "HEAD").let { assertEquals("200000", it.getHeaderField("Content-Length")); assertTrue(it.getHeaderField("contentFeatures.dlna.org").startsWith("DLNA.ORG_OP=01")) }
+            assertEquals(404, get(null, path = "/b").responseCode)
+        }
+    }
+
+    /** Với TV Samsung thì điện thoại giữ lời hẹn và tự đặt chuông. */
+    @Test fun dienThoaiGiuGio() {
+        val app = RuntimeEnvironment.getApplication(); val p = Prefs(app); val tv = Tv(app, p); val am = org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.AlarmManager::class.java)); val now = System.currentTimeMillis()
+        org.robolectric.shadows.ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        fun item(id: String, at: Long, daily: Boolean = false) = JSONObject().put("id", id).put("text", "Ngủ").put("on", true).put("secs", 10).put("daily", daily).put("at", at).put("time", Remind.clock(at))
+        fun ring() = am.scheduledAlarms.map { it.triggerAtMs }
+        p.items = JSONArray().put(item("cu", now + 5000)); Clock.tick(app); assertTrue("chưa nối TV Samsung thì không đặt chuông", ring().isEmpty())
+        p.set("samsung", "{}"); val soon = now + 3_600_000; val daily = Schedule.next(Remind.clock(now + 7_200_000), now)!!
+        tv.putVoice("a", byteArrayOf(1)); tv.putVoice("b", byteArrayOf(2)); tv.putItems(JSONArray().put(item("a", soon)).put(item("b", now + 7_200_000, true))); assertEquals(listOf(soon), ring())
+        tv.putItems(JSONArray().put(item("b", now + 7_200_000, true))); assertEquals(listOf(daily), ring()); assertFalse(tv.voice("a").exists()); assertTrue(tv.voice("b").exists())
+        // Tới giờ: lời một lần tự tắt, lời hằng ngày hẹn tiếp hôm sau, và chỉ chiếu đúng một lần.
+        p.items = JSONArray().put(item("c", now - 1000)).put(item("d", now - 7_200_000, true)); p.set("alarm", "${now - 1000}")
+        BootReceiver().onReceive(app, android.content.Intent()); Clock.tick(app)
+        assertEquals(ShowService::class.java.name, org.robolectric.Shadows.shadowOf(app).nextStartedService?.component?.className); assertNull(org.robolectric.Shadows.shadowOf(app).nextStartedService)
+        assertEquals(listOf(false, true), Schedule.list(tv.items()).map { it.getBoolean("on") }); assertEquals(listOf(Schedule.next(Remind.clock(now - 7_200_000), now)), ring())
+        assertTrue(assertThrows(Tv.Off::class.java) { ShowService.start(app, item("x", 0), true) }.message!!.contains("đang chiếu"))
+        // Máy tắt nguồn qua giờ hẹn lâu quá thì không chiếu bù.
+        p.items = JSONArray().put(item("e", now - 3_600_000)); p.set("alarm", "${now - 3_600_000}"); Clock.tick(app); assertNull(org.robolectric.Shadows.shadowOf(app).nextStartedService); assertTrue(ring().isEmpty())
+        Clock.note(app, item("e", 0), "TV đang tắt"); assertTrue(p.items.getJSONObject(0).getString("last").endsWith(" TV đang tắt"))
+    }
+
+    @Test fun phimLoiNhac() {
+        fun fix(h: String) = Film.bt709(h.chunked(2).map { it.toInt(16).toByte() }.toByteArray()).joinToString("") { "%02x".format(it) }
+        val right = "000000016742c0298d680780227e59080808083c2211a8"
+        assertEquals(listOf(right, right), listOf(fix("000000016742c0298d680780227e5908000003003c2211a8"), fix(right)))
+        val yuv = arrayOf(ByteArray(4), ByteArray(1), ByteArray(1)); fun of(c: Int) = Film.toYuv(IntArray(4) { c }, yuv, 2, 2).let { yuv.map { it[0].toInt() and 255 } }
+        assertEquals(listOf(listOf(16, 128, 128), listOf(235, 128, 128), listOf(63, 102, 240)), listOf(of(0xFF000000.toInt()), of(-1), of(0xFFFF0000.toInt())))
+        assertEquals(listOf(0, 50, 100, 150, 200, 200), Film.resample(shortArrayOf(0, 100, 200), 1, 24_000).map { it.toInt() }); assertEquals(listOf(5, 7), Film.resample(shortArrayOf(0, 10, 4, 10), 2, 48_000).map { it.toInt() })
+    }
+
     /** Đối chiếu với máy chủ dùng đúng định nghĩa của androidtvremote2; chỉ chạy khi đặt ATV_CODE. */
     @Test fun doiChieu() {
         val dir = System.getenv("ATV_DIR"); assumeTrue(dir != null)

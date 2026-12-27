@@ -16,9 +16,9 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /*
- * TV Samsung đời 2016 trở đi (hệ Tizen) có sẵn ba cổng trong mạng nhà, không phải cài gì:
- * 8001 hỏi thông tin, 8002 làm điều khiển từ xa, 8080 mở YouTube.
- * Cách nói chuyện lấy từ thư viện samsungtvws và Home Assistant.
+ * TV Samsung đời 2016 trở đi (hệ Tizen) có sẵn bốn cổng trong mạng nhà, không phải cài gì:
+ * 8001 hỏi thông tin, 8002 làm điều khiển từ xa, 8080 mở YouTube, 9197 chiếu video từ điện thoại (DLNA).
+ * Cách nói chuyện lấy từ thư viện samsungtvws, samsung-tizen-local và Home Assistant.
  */
 
 /** Chiếc điều khiển. Chưa có [token] thì TV hiện bảng hỏi, và hàm tạo đợi tới khi người nhà chọn Cho phép, lâu nhất [wait] mili giây. */
@@ -97,6 +97,51 @@ class Samsung(host: String, token: String, wait: Int = 8000) : Closeable {
                 c.outputStream.use { it.write((if (id.isEmpty()) "" else "v=$id").toByteArray()) }
                 if (c.responseCode !in 200..201) throw Tv.Off("TV chưa mở được YouTube (${c.responseCode})")
             } catch (e: Tv.Off) { throw e } catch (_: IOException) { throw Tv.Off("Không gọi được YouTube trên TV") } finally { c.disconnect() }
+        }
+
+        /** TV chỉ nhận video khi máy chủ khai đúng kiểu này. */
+        private const val KIND = "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
+        val DLNA = mapOf("transferMode.dlna.org" to "Streaming", "contentFeatures.dlna.org" to KIND)
+
+        /** Bảo TV tải video ở [url] về chiếu, đợi tới khi TV chiếu. Lần đầu TV có thể hỏi người nhà có cho phép không. */
+        fun play(host: String, url: String, wait: Long = 40_000) {
+            val base = "http://$host:9197"; val avt = "urn:schemas-upnp-org:service:AVTransport:1"
+            fun ask(at: String, body: String? = null, action: String = ""): Pair<Int, String> {
+                val c = URL(at).openConnection() as HttpURLConnection
+                try {
+                    c.connectTimeout = 4000; c.readTimeout = 30_000 // lúc đang hỏi người nhà, TV có thể chưa trả lời
+                    if (body != null) {
+                        c.requestMethod = "POST"; c.doOutput = true
+                        c.setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\""); c.setRequestProperty("SOAPACTION", "\"$avt#$action\"") // thiếu dấu ngoặc kép là TV báo lỗi 402
+                        c.outputStream.use { it.write(body.toByteArray()) }
+                    }
+                    val code = c.responseCode
+                    return code to ((if (code < 400) c.inputStream else c.errorStream)?.use { String(it.readBytes()) } ?: "")
+                } finally { c.disconnect() }
+            }
+            val about = runCatching { ask("$base/dmr").second }.getOrDefault("")
+            val control = Regex("AVTransport:1</serviceType>.*?<controlURL>\\s*(.+?)\\s*</controlURL>", RegexOption.DOT_MATCHES_ALL).find(about)?.groupValues?.get(1) ?: "/upnp/control/AVTransport1"
+            fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+            fun soap(action: String, args: String = "") = ask(URL(URL(base), control).toString(), "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body>" +
+                "<u:$action xmlns:u=\"$avt\"><InstanceID>0</InstanceID>$args</u:$action></s:Body></s:Envelope>", action)
+            val what = "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\"><item id=\"0\" parentID=\"-1\" restricted=\"1\">" +
+                "<dc:title>Kiwi</dc:title><upnp:class>object.item.videoItem</upnp:class><res protocolInfo=\"http-get:*:video/mp4:$KIND\">${esc(url)}</res></item></DIDL-Lite>"
+            try {
+                soap("Stop") // đang không chiếu gì thì TV báo lỗi, bỏ qua
+                val (code, text) = soap("SetAVTransportURI", "<CurrentURI>${esc(url)}</CurrentURI><CurrentURIMetaData>${esc(what)}</CurrentURIMetaData>")
+                if (code >= 400) throw Tv.Off("TV không nhận hình (mã ${Regex("<errorCode>(\\d+)").find(text)?.groupValues?.get(1) ?: code}). TV có hỏi thì chọn Cho phép rồi thử lại")
+                val end = System.currentTimeMillis() + wait
+                var state = ""
+                while (System.currentTimeMillis() < end) {
+                    if (state != "TRANSITIONING") soap("Play", "<Speed>1</Speed>")
+                    for (n in 1..8) {
+                        Thread.sleep(500)
+                        state = Regex("<CurrentTransportState>(\\w+)").find(soap("GetTransportInfo").second)?.groupValues?.get(1) ?: ""
+                        if (state == "PLAYING") return
+                    }
+                }
+                throw Tv.Off("TV chưa chịu chiếu hình ($state). TV có hỏi thì chọn Cho phép rồi thử lại")
+            } catch (e: Tv.Off) { throw e } catch (e: IOException) { throw Tv.Off("Không gọi được phần chiếu hình của TV (${e.javaClass.simpleName})") }
         }
 
         /** Đánh thức TV đang tắt hẳn; TV phải bật mục Bật nguồn bằng di động. */

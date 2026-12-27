@@ -5,11 +5,15 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
+import java.net.DatagramSocket
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 import java.security.SecureRandom
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -83,6 +87,9 @@ class Tv(private val ctx: Context, private val prefs: Prefs) {
         tizen = s
         prefs.tvName = i.name; prefs.tvHost = host
         prefs.set("samsung", JSONObject().put("id", i.id).put("mac", i.mac).put("token", s.token).toString())
+        // Lời hẹn đặt cho TV Android thì giọng nói nằm bên TV đó, không chiếu từ đây được.
+        prefs.items = JSONArray(Schedule.list(prefs.items).filter { voice(it.getString("id")).exists() })
+        Clock.tick(ctx)
     }
 
     fun pairFinish(code: String) {
@@ -136,7 +143,15 @@ class Tv(private val ctx: Context, private val prefs: Prefs) {
     /** Tắt hẳn chứ không bật ngược: nút nguồn là nút bật/tắt nên phải biết TV đang bật. */
     fun off(): Boolean = if (samsung) samsungNow().on.also { if (it) samsungKey(AtvRemote.POWER) } else run { r -> r.on.also { if (it) r.key(AtvRemote.POWER) } }
 
-    // ---- Kiwi TV (app cài trên TV)
+    fun isOn() = samsungNow().on
+    /** Điện thoại đang mở video [path] ở cổng [port], TV Samsung tự tải về chiếu. Trả về khi TV đã chiếu. */
+    fun play(port: Int, path: String) {
+        val host = samsungNow().host
+        val me = DatagramSocket().use { it.connect(InetAddress.getByName(host), 9); it.localAddress.hostAddress } // địa chỉ của điện thoại nhìn từ phía TV
+        Samsung.play(host, "http://$me:$port$path")
+    }
+
+    // ---- Lời hẹn: nằm ở Kiwi trên TV Android, còn với TV Samsung thì nằm ngay trong điện thoại
 
     fun hasKiwi(): Boolean = runCatching { http("GET", "/hello").getString("app") == "kiwi-tv" }.getOrDefault(false)
 
@@ -154,11 +169,19 @@ class Tv(private val ctx: Context, private val prefs: Prefs) {
         throw Off("TV chưa nhận, mở lại Kiwi trên TV rồi thử lần nữa")
     }
 
-    fun items(): JSONArray = http("GET", "/items").getJSONArray("items").also { prefs.items = it }
-    fun putItems(a: JSONArray): JSONArray = http("PUT", "/items", a.toString().toByteArray()).getJSONArray("items").also { prefs.items = it }
-    fun putVoice(id: String, b: ByteArray) = http("PUT", "/voice?id=$id", b)
+    fun voice(id: String) = File(ctx.filesDir, "voice-$id")
+    fun items(): JSONArray = if (samsung) prefs.items else http("GET", "/items").getJSONArray("items").also { prefs.items = it }
+    fun putItems(a: JSONArray): JSONArray = if (samsung) {
+        val keep = Schedule.list(a).map { it.getString("id") }
+        Schedule.list(prefs.items).map { it.getString("id") }.filter { it !in keep }.forEach { voice(it).delete() }
+        prefs.items = a; Clock.tick(ctx); prefs.items
+    } else http("PUT", "/items", a.toString().toByteArray()).getJSONArray("items").also { prefs.items = it }
+    fun putVoice(id: String, b: ByteArray) { if (samsung) voice(id).writeBytes(b) else http("PUT", "/voice?id=$id", b) }
     fun putPhoto(b: ByteArray) = http("PUT", "/photo", b)
-    fun show(i: JSONObject) = http("POST", "/show", i.toString().toByteArray())
+    fun show(i: JSONObject) {
+        if (!samsung) { http("POST", "/show", i.toString().toByteArray()); return }
+        try { ShowService.start(ctx, i, true).get(4, TimeUnit.MINUTES) } catch (e: ExecutionException) { throw e.cause ?: e }
+    }
 
     private fun http(method: String, path: String, body: ByteArray? = null, secret: String = prefs.tvSecret): JSONObject {
         val c = URL("http://${prefs.tvHost}:${TvService.PORT}$path").openConnection() as HttpURLConnection

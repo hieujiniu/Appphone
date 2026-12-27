@@ -1,6 +1,6 @@
 # Kiwi
 
-Trợ lý giọng nói tiếng Việt cho điện thoại Android, kèm điều khiển TV Samsung, TV Android và lời nhắc có hình trên TV Android.
+Trợ lý giọng nói tiếng Việt cho điện thoại Android, kèm điều khiển TV Samsung, TV Android và lời nhắc có hình trên TV.
 Một file cài `cai-dat/Kiwi.apk` dùng chung cho cả điện thoại và TV Android: máy nào mở thì tự hiện giao diện máy đó.
 
 ## Cài trên điện thoại
@@ -28,7 +28,11 @@ Không cài gì trên TV, và cũng không cài được: TV Samsung không ch�
 
 Làm được: tăng giảm tiếng, chuyển kênh, các phím điều khiển, tắt TV, mở YouTube. Mở đúng bài trên YouTube thì cần mã YouTube trong **Cài đặt**. Muốn bật TV từ điện thoại thì trên TV bật **Bật nguồn bằng di động** (Power On with Mobile).
 
-Chưa làm được: hẹn giờ và hiện hình nhắc trên TV Samsung.
+**Hẹn giờ hiện hình rồi tắt TV:** vào **Hẹn giờ**, chọn hình, bấm **Chiếu thử**. Lần đầu TV có thể hỏi, dùng điều khiển của TV chọn **Cho phép**. Hình hiện, giọng nói lặp lại, hết giờ TV tự tắt là xong, sau đó đặt giờ.
+
+- Điện thoại giữ giờ, nên tới giờ điện thoại phải còn pin, ở nhà và chung Wi-Fi với TV. Máy đang khoá vẫn chạy. Nên vào Cài đặt điện thoại, Ứng dụng, Kiwi, Pin, chọn Không hạn chế (Unrestricted) để máy không cho Kiwi ngủ.
+- TV đang tắt thì bỏ qua lần đó. Kiwi ghi kết quả lần trước ngay dưới lời hẹn.
+- Hình hiện chậm hơn giờ hẹn vài giây vì điện thoại phải dựng video trước.
 
 Tìm không ra: xem địa chỉ IP của TV trong phần Mạng, ba số đầu phải giống của điện thoại. TV không hiện bảng hỏi: vào Quản lý thiết bị ngoài > Quản lý kết nối thiết bị trên TV, cho phép Kiwi.
 

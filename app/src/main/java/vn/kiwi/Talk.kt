@@ -9,16 +9,16 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-/** Tạo lời nhắc và gửi sang Kiwi TV. */
+/** Tạo lời nhắc rồi giao cho Kiwi trên TV Android, hoặc cho điện thoại giữ nếu là TV Samsung. */
 class Remind(private val prefs: Prefs, private val tv: Tv, private val mouth: Mouth) {
     private fun make(text: String, rec: Boolean, secs: Int): Pair<JSONObject, ByteArray> {
-        if (!tv.linked) throw Tv.Off(if (tv.samsung) "TV Samsung chưa hiện được lời nhắc" else "Chưa nối với Kiwi trên TV")
+        if (!tv.linked && !tv.samsung) throw Tv.Off(if (tv.paired) "Chưa nối với Kiwi trên TV" else "Chưa kết nối TV")
         val line = text.trim().ifEmpty { prefs.get("remind") }.take(120)
         val voice = if (rec) prefs.record.takeIf { it.length() > 0 }?.readBytes() ?: throw Tv.Off("Chưa ghi âm giọng nói")
         else mouth.toFile(line) ?: throw Tv.Off("Điện thoại chưa có giọng đọc tiếng Việt")
         // Gửi hình trước, và chỉ gửi lại khi đổi hình.
         val stamp = "${prefs.photo.lastModified()}-${prefs.tvSecret.take(8)}"
-        if (prefs.photo.exists() && prefs.get("photoSent") != stamp) { tv.putPhoto(prefs.photo.readBytes()); prefs.set("photoSent", stamp) }
+        if (!tv.samsung && prefs.photo.exists() && prefs.get("photoSent") != stamp) { tv.putPhoto(prefs.photo.readBytes()); prefs.set("photoSent", stamp) }
         return JSONObject().put("id", UUID.randomUUID().toString().replace("-", "")).put("text", line).put("who", prefs.get("who")).put("secs", secs.coerceIn(5, 600)).put("on", true) to voice
     }
 
